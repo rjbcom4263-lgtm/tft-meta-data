@@ -52,6 +52,9 @@ def cd_url(path):
     return f"{CD}/game/{p}"
 
 
+RANGES = {}   # 챔피언 사거리 (CommunityDragon), 배치판 자동 배치에 써요
+
+
 def from_cdragon(log):
     out = {}
     d = get(f"{CD}/cdragon/tft/ko_kr.json", timeout=120)
@@ -64,6 +67,9 @@ def from_cdragon(log):
             u = cd_url(c.get("squareIcon") or c.get("tileIcon") or c.get("icon"))
             if u and c.get("apiName"):
                 out.setdefault(key(c["apiName"]), u)
+            rng = (c.get("stats") or {}).get("range")
+            if c.get("apiName") and isinstance(rng, (int, float)):
+                RANGES.setdefault(key(c["apiName"]), rng)
         for t in s.get("traits", []):
             u = cd_url(t.get("icon"))
             if u and t.get("apiName"):
@@ -73,11 +79,13 @@ def from_cdragon(log):
 
 
 def resolve(raw_by_app, cached, log, max_age=86400):
-    """raw_by_app: {앱 id: 라이엇 원래 id} -> ({앱 id: 그림 주소}, 저장할 캐시)"""
+    """raw_by_app: {앱 id: 라이엇 원래 id} -> ({앱 id: 그림 주소}, {앱 id: 사거리}, 저장할 캐시)"""
     now = time.time()
     table = cached.get("table") if cached and now - cached.get("at", 0) < max_age else None
+    ranges = (cached or {}).get("range") or {}
     if not table:
         table = {}
+        RANGES.clear()
         for fn in (from_ddragon, from_cdragon):
             try:
                 for k, v in fn(log).items():
@@ -86,8 +94,10 @@ def resolve(raw_by_app, cached, log, max_age=86400):
                 log(f"  [그림] {fn.__name__} 실패: {e!r}")
         if not table and cached and cached.get("table"):
             table = cached["table"]          # 둘 다 실패하면 예전 표를 그대로 써요
-        cached = {"at": now if table else 0, "table": table}
-    out = {}
+        if RANGES:
+            ranges = dict(RANGES)
+        cached = {"at": now if table else 0, "table": table, "range": ranges}
+    out, rng = {}, {}
     for app_id, raw in raw_by_app.items():
         cands = [raw, re.sub(r"Radiant$|_Radiant$", "", raw)]
         for c in cands:
@@ -95,4 +105,6 @@ def resolve(raw_by_app, cached, log, max_age=86400):
             if u:
                 out[app_id] = u
                 break
-    return out, cached
+        if key(raw) in ranges:
+            rng[app_id] = ranges[key(raw)]
+    return out, rng, cached

@@ -242,9 +242,36 @@ def comp_detail(bs, boards_n, cost):
     traits = [[t, n, round(c / g, 3)] for (t, n), c in tcount.most_common(6) if c / g >= 0.3]
     r = a.row(boards_n)
     r["lv"] = round(sum(k * v for k, v in lvl.items()) / g, 2)
+    r["levels"] = level_boards(bs)
     r["units"] = units
     r["traits"] = traits
     return a, r
+
+
+def level_boards(bs):
+    """레벨(5~10)마다 이 덱을 쓴 판에서 가장 흔한 유닛·별·아이템 -> {레벨: [[유닛, 별, [아이템]]]}"""
+    by = defaultdict(list)
+    for b in bs:
+        by[min(max(b[1], 5), 10)].append(b)
+    out = {}
+    for lv, group in sorted(by.items()):
+        if len(group) < 5:
+            continue
+        uc, st, it = Counter(), defaultdict(Counter), defaultdict(Counter)
+        sizes = sorted(len(b[2]) for b in group)
+        for b in group:
+            for u, star, its in b[2]:
+                uc[u] += 1
+                st[u][star] += 1
+                for i in its:
+                    it[u][i] += 1
+        size = min(sizes[len(sizes) // 2], 10)
+        row = []
+        for u, c in uc.most_common(size):
+            its = [i for i, k in it[u].most_common(3) if k / c >= 0.3]
+            row.append([u, st[u].most_common(1)[0][0], its])
+        out[str(lv)] = row
+    return out
 
 
 # ---------- 전체 ----------
@@ -397,6 +424,7 @@ def build(store, meta, unit_key, assign_comp, comps, history, updated, images=No
         unit_traits[q[1]].add("uq:" + q[0])
         nm.names.setdefault("uq:" + q[0], q[0])
 
+    pics = images(nm.raw) if images else {}
     stats = {
         "v": 2, "updated": updated, "boards": n, "matches": len(store),
         "patch": meta["INFO"].get("patch", ""), "meta": meta["INFO"].get("ver", ""),
@@ -406,7 +434,8 @@ def build(store, meta, unit_key, assign_comp, comps, history, updated, images=No
         "unit_traits": {u: sorted(v) for u, v in unit_traits.items()},
         "trait_bp": {k: v for k, v in tlevels.items()},
         "names": nm.names,
-        "img": images(nm.raw) if images else {},
+        "img": pics.get("img", {}),
+        "range": pics.get("range", {}),
         "unmatched_traits": sorted(r for r in {t[0] for m in store for p in m["p"] for t in p[3]}
                                    if r not in nm.trait_map),
     }

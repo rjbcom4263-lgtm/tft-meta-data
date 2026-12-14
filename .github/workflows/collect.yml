@@ -34,5 +34,10 @@ jobs:
             echo "바뀐 것이 없어요"
           else
             git commit -m "통계 갱신 $(date -u +%Y-%m-%dT%H:%MZ)"
-            git push
+            # 도는 동안 다른 커밋이 올라왔으면 그 위에 얹어서 올려요 (최대 4번)
+            for i in 1 2 3 4; do
+              git push && break
+              git pull --rebase -X theirs || { git rebase --abort; exit 1; }
+              sleep $((i * 5))
+            done
           fi
