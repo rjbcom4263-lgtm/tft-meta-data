@@ -4,6 +4,9 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -49,6 +52,20 @@ final class Web {
                 return true;
             }
         });
+        // 팀 코드 복사: window.Clip.copy("02...TFTSet19") -> 휴대폰 클립보드
+        final Context app = ctx.getApplicationContext();
+        w.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public boolean copy(String text) {
+                try {
+                    ClipboardManager cm = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("TFT 팀 코드", text));
+                    return true;
+                } catch (Exception e) {
+                    return false;
+                }
+            }
+        }, "Clip");
         return w;
     }
 }

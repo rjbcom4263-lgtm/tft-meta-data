@@ -430,6 +430,12 @@ def write_insights(meta, store, comps, updated=None):
                                       history, updated, images=images)
         write_json(os.path.join(DOCS, "stats2.json"), st2)
         try:
+            import teamcode
+            teamcode.build(os.path.join(DOCS, "teamcodes.json"), lambda c: unit_key(umap, c),
+                           os.environ.get("TFT_SET", "TFTSet19"), log)
+        except Exception as e:  # noqa: BLE001
+            log(f"  [팀 코드] 만들지 못했어요: {e!r}")
+        try:
             import images as im
             im.augment_list(os.path.join(DOCS, "augments.json"), log)
         except Exception as e:  # noqa: BLE001
