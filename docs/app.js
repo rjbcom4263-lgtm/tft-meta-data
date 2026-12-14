@@ -683,7 +683,7 @@ function viewInfo() {
       <div class="kv"><span>범위</span><span>한국 챌린저·그랜드마스터 랭크</span></div>
       <div class="kv"><span>오르내림 비교 기준</span><span>${S.base ? new Date(S.base).toLocaleString("ko-KR") : "아직 없음"}</span></div>
     </div>
-    <div class="note">1시간마다 라이엇 공식 API로 최근 게임을 모아 다시 계산해요. 덱 티어는 판수가 적은 덱이 운 좋게 위로 올라가지 않도록 평균 4.5등 쪽으로 당겨서 매겨요.</div>
+    <div class="note">약 6시간마다 라이엇 공식 API로 최근 게임을 모아 다시 계산해요. 덱 티어는 판수가 적은 덱이 운 좋게 위로 올라가지 않도록 평균 4.5등 쪽으로 당겨서 매겨요.</div>
     <div class="mut" style="margin-top:16px">${esc(APP_NAME)} was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</div>`;
 }
 
