@@ -408,13 +408,25 @@ public class OverlayService extends Service {
     private void showBadges(JSONArray arr) throws Exception {
         clearBadges();
         DisplayMetrics m = realScreen();
+        int H = m.heightPixels;
+        int reroll = Math.round(H * 0.075f);                  // 리롤 버튼 반지름 + 조금
         for (int i = 0; i < arr.length(); i++) {
             JSONObject a = arr.getJSONObject(i);
             String t = a.optString("t", "-");
+            int cx = a.optInt("cx");
+            // 옆 카드의 리롤 버튼을 가리지 않는 너비까지만 써요
+            int gap = i + 1 < arr.length() ? arr.getJSONObject(i + 1).optInt("cx") - cx
+                    : i > 0 ? cx - arr.getJSONObject(i - 1).optInt("cx") : Math.round(H * 0.47f);
+            int maxW = Math.max(dp(110), gap - reroll * 2 - dp(6));
+            if (i == arr.length() - 1)                       // 오른쪽 아래 큰 버튼(카드) 자리는 비워 둬요
+                maxW = Math.max(dp(110), Math.min(maxW, m.widthPixels - Math.round(H * 0.21f) - (cx + reroll)));
             LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(4), dp(3), dp(8), dp(3));
+            row.setOrientation(LinearLayout.VERTICAL);      // 위: 등급, 아래: 추천 덱
+            row.setPadding(dp(4), dp(3), dp(8), dp(4));
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(head);
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(0xE6121419);
             bg.setCornerRadius(dp(10));
@@ -425,13 +437,14 @@ public class OverlayService extends Service {
             tier.setText(t);
             tier.setTextColor("-".equals(t) ? 0xFFC8CDD6 : 0xFF111111);
             tier.setTypeface(Typeface.DEFAULT_BOLD);
-            tier.setTextSize(16);
+            tier.setTextSize(15);
             tier.setGravity(Gravity.CENTER);
             GradientDrawable tb = new GradientDrawable();
             tb.setColor(tierColor(t));
             tb.setCornerRadius(dp(7));
             tier.setBackground(tb);
-            row.addView(tier, new LinearLayout.LayoutParams(dp(28), dp(28)));
+            head.addView(tier, new LinearLayout.LayoutParams(dp(24), dp(24)));
+            int textW = maxW - dp(12);
 
             TextView label = new TextView(this);
             boolean none = "-".equals(t);
@@ -439,8 +452,24 @@ public class OverlayService extends Service {
             label.setTextColor(0xFFFFFFFF);
             label.setTextSize(13);
             label.setTypeface(Typeface.DEFAULT_BOLD);
+            label.setSingleLine(true);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            label.setMaxWidth(textW - dp(30));
             label.setPadding(dp(6), 0, 0, 0);
-            row.addView(label);
+            head.addView(label);
+
+            // 등급 밑에 추천 덱
+            JSONArray rec = a.optJSONArray("rec");
+            if (rec != null && rec.length() > 0) {
+                boolean any = rec.getJSONObject(0).optBoolean("any");
+                if (any) row.addView(small("범용 · 지금 상위 덱", 0xFF9AA1B0, textW));
+                for (int r = 0; r < rec.length(); r++) {
+                    JSONObject d = rec.getJSONObject(r);
+                    String dt = d.optString("t", "-");
+                    TextView dv = small("▸ " + d.optString("n") + ("-".equals(dt) ? "" : " " + dt), 0xFFE8EAF0, textW);
+                    row.addView(dv);
+                }
+            }
 
             row.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
             int bw = row.getMeasuredWidth(), bh = row.getMeasuredHeight();
@@ -452,11 +481,9 @@ public class OverlayService extends Service {
             if (Build.VERSION.SDK_INT >= 28)
                 lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             lp.gravity = Gravity.TOP | Gravity.START;
-            int H = m.heightPixels;
-            int cx = a.optInt("cx");
             int rerollY = Math.round(H * 0.867f);
-            int right = cx + Math.round(H * 0.075f);          // 리롤 버튼 오른쪽 가장자리 조금 바깥
-            lp.x = right + bw <= m.widthPixels ? right : cx - Math.round(H * 0.075f) - bw;   // 자리가 없으면 왼쪽에
+            int right = cx + reroll;                          // 리롤 버튼 오른쪽 가장자리 조금 바깥
+            lp.x = right + bw <= m.widthPixels ? right : cx - reroll - bw;   // 자리가 없으면 왼쪽에
             lp.y = clamp(rerollY - bh / 2, 0, H - bh);
             row.setOnClickListener(v -> {
                 clearBadges();
@@ -467,6 +494,18 @@ public class OverlayService extends Service {
             badges.add(row);
         }
         ui.postDelayed(clearBadgesLater, 20000);
+    }
+
+    private TextView small(String text, int color, int maxW) {
+        TextView v = new TextView(this);
+        v.setText(text);
+        v.setTextColor(color);
+        v.setTextSize(11);
+        v.setSingleLine(true);
+        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        v.setMaxWidth(maxW);
+        v.setPadding(dp(2), dp(1), 0, 0);
+        return v;
     }
 
     private void clearBadges() {

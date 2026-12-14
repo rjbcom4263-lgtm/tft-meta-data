@@ -545,6 +545,28 @@ function augPool() {
   return (augPool.cache = {list, noise: n});
 }
 
+// 이 증강에 어울리는 덱: ① 공략 자료가 추천한 덱 ② 이름·설명에 나오는 시너지/챔피언의 덱. 티어 높은 순 2개
+function augDecks(name, full) {
+  const rank = (c) => (TIER_ORDER[c.tier] ?? 5) * 10 + (c.avg || 4.5);
+  const comps = S.comps.slice().sort((a, b) => rank(a) - rank(b));
+  const out = [];
+  const push = (c, why) => { if (out.length < 2 && !out.some((o) => o.id === c.id)) out.push({id: c.id, n: c.name, t: c.tier, why}); };
+  for (const c of comps) { const a = (c.augs || []).find((x) => x[0] === name); if (a) push(c, a[1]); }
+  if (out.length < 2) {
+    const text = (name + " " + (full || "")).replace(/\s+/g, "");
+    const traits = (M.T || []).filter((t) => t[1] && t[1].length >= 2 && text.includes(t[1].replace(/\s+/g, ""))).map((t) => t[0]);
+    const units = Object.entries(M.U || {}).filter(([, v]) => Array.isArray(v) && v[0] && v[0].length >= 2 && text.includes(v[0])).map(([k]) => k);
+    for (const c of comps) {
+      const tr = (c.traits || []).slice(0, 3).find((t) => traits.includes(t[0]));
+      const un = (c.units || []).find((u) => u.f >= 0.5 && units.includes(u.u));
+      if (tr) push(c, `${(traitInfo(tr[0]) || [])[1] || tr[0]} 덱`);
+      else if (un) push(c, `${M.U[un.u][0]} 덱`);
+    }
+  }
+  if (!out.length) for (const c of comps.filter((c) => c.tier !== "-").slice(0, 2)) out.push({id: c.id, n: c.name, t: c.tier, why: "지금 상위 덱", any: true});
+  return out;
+}
+
 function augMatch(p) {
   if (!M || !S || !p) return null;
   if (AUGALL === null) {               // 처음 한 번 전체 증강 목록을 받아요 (못 받으면 등급표만 써요)
@@ -609,7 +631,7 @@ function augMatch(p) {
     const nv = col.vs.filter((v) => v.x === x && v.name).sort((a, b) => b.s - a.s)[0];
     const top = Math.min(...col.vs.filter((v) => v.x === x).map((v) => v.y));
     const e = x.e;
-    out.push({n: e.n, t: e.t, d: e.d, img: e.img || "", pin: why.has(e.n), why: why.get(e.n) || "",
+    out.push({n: e.n, t: e.t, d: e.d, img: e.img || "", pin: why.has(e.n), why: why.get(e.n) || "", rec: augDecks(e.n, e.full),
               cx: Math.round(nv ? nv.cx : col.cx), y: nv ? nv.y : top, h: nv ? nv.h : 0, score: +score.toFixed(2)});
   }
   // 같은 증강이 두 번 나오면 점수가 높은 쪽만
@@ -633,7 +655,8 @@ function viewScan() {
   }
   const cards = lastScan.list.map((a) => `<div class="sec scard${a.pin ? " pinned" : ""}">
       <div style="display:flex;align-items:center;gap:8px">${tierBox(a.t, "sm")}<b style="flex:1">${esc(a.n)}</b>${a.t === "-" ? '<span class="tag">등급 없음</span>' : ""}${a.pin ? '<span class="tag pin">고정 덱 추천</span>' : ""}</div>
-      <div class="mut" style="margin-top:4px">${esc(a.d)}</div>${a.why ? `<div class="note" style="margin:6px 0 0">${esc(lastScan.deck)}: ${esc(a.why)}</div>` : ""}</div>`).join("");
+      <div class="mut" style="margin-top:4px">${esc(a.d)}</div>
+      <div class="recd"><span class="mut">${a.rec && a.rec[0] && a.rec[0].any ? "범용 · 지금 상위 덱" : "추천 덱"}</span> ${a.rec && a.rec.length ? a.rec.map((r) => `<a href="#/comp/${enc(r.id)}">${tierBox(r.t, "xs")}${esc(r.n)}${r.any ? "" : `<small class="mut"> · ${esc(r.why)}</small>`}</a>`).join("") : '<span>범용 (특정 덱 없음)</span>'}</div>${a.why ? `<div class="note" style="margin:6px 0 0">${esc(lastScan.deck)}: ${esc(a.why)}</div>` : ""}</div>`).join("");
   return `${cards || '<div class="empty">증강 이름을 찾지 못했어요.<br><small>증강 세 개가 다 보이는 화면에서 다시 읽어 주세요.</small></div>'}
     ${lastScan.deck ? "" : '<div class="mut">덱을 고정하면 그 덱에 맞는 증강에 표시가 붙어요.</div>'}
     <div class="actions">${btn}<a class="btn ghost" href="#/augs">증강 등급표</a></div>`;

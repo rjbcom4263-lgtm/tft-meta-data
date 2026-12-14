@@ -175,3 +175,4 @@ body.overlay .stats b{font-size:12.5px}
 body.overlay .top .zoom button{width:28px;height:30px}
 .top .scanbtn{width:auto;font-size:13px;font-weight:700;padding:0 10px;height:30px;border-radius:15px;background:var(--acc);color:#fff}
 .scard.pinned{outline:2px solid var(--acc)}
+.recd{margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:13px}.recd a{color:inherit;text-decoration:none;display:inline-flex;align-items:center}
