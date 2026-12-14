@@ -198,3 +198,5 @@ body.overlay .tchip{padding:2px 6px;font-size:12px}
 body.overlay .crow{padding:7px 8px 6px}
 body.overlay .crow .units{margin:5px 0 0}
 body.overlay .cline{font-size:12px;white-space:nowrap}
+.toast{position:fixed;left:50%;bottom:calc(70px + var(--safe-b));transform:translateX(-50%) translateY(20px);background:#232838;color:#fff;border:1px solid var(--acc);padding:10px 14px;border-radius:12px;font-size:13px;max-width:90vw;text-align:center;opacity:0;pointer-events:none;transition:.2s;z-index:20}.toast.on{opacity:1;transform:translateX(-50%)}
+body.overlay .toast{bottom:44px}

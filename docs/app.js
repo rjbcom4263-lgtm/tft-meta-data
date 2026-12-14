@@ -277,9 +277,9 @@ function viewComp(id) {
   let lv = ui.compLv && LV[ui.compLv] ? ui.compLv : (realKeys.includes("8") ? "8" : realKeys[realKeys.length - 1] || lvKeys[lvKeys.length - 1]);
   const head = `<div class="crow static"><div class="row">${tierBox(c.tier, "sm")}<div class="grow"><span class="name">${esc(c.name)}</span></div><div class="tbs">${traitRow(c)}</div></div>
       <div class="row ov-only" style="gap:6px;margin:4px 0 0"><span class="tag">${esc(c.style || c.auto_style || "")}</span><span class="mut cline">평균 <b>${c.avg.toFixed(2)}</b> · 순방 ${pct(c.top4)} · 픽 ${pct(c.pick)}</span><span class="grow"></span>
-      <button class="btn ghost sm" data-act="pin" data-id="${esc(c.id)}">${pinned() === c.id ? "고정 풀기" : "고정"}</button></div>
+<button class="btn sm" data-act="tcode" data-units="${esc(((LV[lv] || {}).row || []).map((r) => r[0]).join(","))}" data-what="Lv.${lv}">팀 코드</button><button class="btn ghost sm" data-act="pin" data-id="${esc(c.id)}">${pinned() === c.id ? "고정 풀기" : "고정"}</button></div>
       <div class="row ov-hide" style="gap:6px;margin:4px 0 0"><span class="tag">${esc(c.style || c.auto_style || "")}</span>${c.src === "auto" ? '<span class="tag">자동 발견</span>' : ""}<span class="grow"></span>
-      <button class="btn ghost sm" data-act="pin" data-id="${esc(c.id)}">${pinned() === c.id ? "고정 풀기" : "이 덱 고정"}</button></div>
+      <button class="btn sm" data-act="tcode" data-units="${esc(((LV[lv] || {}).row || []).map((r) => r[0]).join(","))}" data-what="Lv.${lv}">팀 코드</button><button class="btn ghost sm" data-act="pin" data-id="${esc(c.id)}">${pinned() === c.id ? "고정 풀기" : "이 덱 고정"}</button></div>
       <div class="ov-hide" style="margin-top:8px">${statGrid(c, [["평균 레벨", c.lv]])}</div></div>`;
   const tabs = [["board", "배치"], ["units", "유닛·아이템"], ["opts", "옵션"], ["augs", "증강"], ["guide", "공략·흐름"]];
   let body = "";
@@ -309,7 +309,47 @@ function viewComp(id) {
   }
   const core = c.units.filter((u) => u.f >= 0.5).map((u) => u.u).slice(0, 10);
   return `${head}<div class="ctabs">${tabs.map(([k, l]) => `<button class="${k === tab ? "on" : ""}" data-ctab="${k}">${l}</button>`).join("")}</div>${body}
-    <div class="actions"><button class="btn ghost" data-act="share">링크 공유</button><a class="btn ghost" href="#/build/${core.map(enc).join(",")}">덱 짜기에서 열기</a></div>`;
+    <div class="actions"><button class="btn" data-act="tcode" data-units="${esc(((LV[lv] || {}).row || []).map((r) => r[0]).join(","))}" data-what="Lv.${lv}">팀 코드 복사 (Lv.${lv})</button><button class="btn ghost" data-act="share">링크 공유</button><a class="btn ghost" href="#/build/${core.map(enc).join(",")}">덱 짜기에서 열기</a></div>`;
+}
+
+// ---------- 게임 "팀 코드 붙여넣기"용 코드 ----------
+// 모양: "02" + 챔피언 10칸(16진수 3글자, 빈칸 000) + 시즌 이름. 번호표는 teamcodes.json
+let TC = null;
+async function teamCodes() {
+  if (TC === null) { try { TC = await getJSON("teamcodes.json"); } catch (e) { TC = false; } }
+  return TC;
+}
+teamCodes();
+function teamCode(units) {
+  if (!TC || !TC.c) return "";
+  const codes = units.map((u) => TC.c[u]).filter(Boolean).slice(0, 10);
+  if (!codes.length) return "";
+  while (codes.length < 10) codes.push("000");
+  return "02" + codes.join("") + (TC.set || "TFTSet19");
+}
+async function copyText(t) {
+  if (window.Clip && window.Clip.copy && window.Clip.copy(t)) return true;   // 안드로이드 앱
+  try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* 아래 방법으로 */ }
+  const ta = document.createElement("textarea");
+  ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  ta.remove();
+  return ok;
+}
+function toast(msg) {
+  let el = document.querySelector(".toast");
+  if (!el) { el = document.createElement("div"); el.className = "toast"; document.body.appendChild(el); }
+  el.textContent = msg; el.classList.add("on");
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 2600);
+}
+async function copyTeam(units, what) {
+  await teamCodes();
+  const code = teamCode(units);
+  if (!code) { toast("팀 코드 번호표를 아직 받지 못했어요"); return; }
+  const ok = await copyText(code);
+  toast(ok ? `${what} 팀 코드를 복사했어요. 게임 › 내 팀 › 팀 코드 붙여넣기` : "복사하지 못했어요: " + code);
 }
 
 function augTier(name) {
@@ -457,7 +497,7 @@ function viewBuild(arg) {
   const grid = pool.map((u) => `<span data-toggle="${esc(u)}">${unitIcon(u, {label: nm(u), sel: set.has(u)})}</span>`).join("");
   const slots = board.map((u) => `<span data-del="${esc(u)}">${unitIcon(u)}</span>`).join("") || '<span class="mut" style="padding:12px">아래에서 챔피언을 눌러 넣어요. 넣은 챔피언을 누르면 빠져요.</span>';
   return `<div class="row" style="margin-bottom:8px"><div class="grow"><b>${board.length}명</b> <span class="mut">· ${board.length}레벨에 맞는 인원</span></div>
-      <button class="btn ghost" data-act="share">링크 공유</button><button class="btn ghost" data-act="clear">비우기</button></div>
+      <button class="btn" data-act="tcode" data-units="${esc(board.join(","))}" data-what="이 덱">팀 코드 복사</button><button class="btn ghost" data-act="share">링크 공유</button><button class="btn ghost" data-act="clear">비우기</button></div>
     <div class="slots">${slots}</div>
     <div style="margin:10px 0">${traits || ""}</div>
     ${matches ? `<h2>비슷한 덱</h2>${matches}` : ""}
@@ -732,6 +772,7 @@ document.addEventListener("click", (e) => {
   if (d.add) { if (!board.includes(d.add) && board.length < 12) setBoard([...board, d.add]); return; }
   if (d.act === "clear") { setBoard([]); return; }
   if (d.act === "scan") { if (window.Overlay && window.Overlay.scan) window.Overlay.scan(); return; }
+  if (d.act === "tcode") { const us = (d.units || "").split(",").filter(Boolean); if (us.length) copyTeam(us, d.what || ""); else toast("챔피언을 먼저 넣어 주세요"); return; }
   if (d.act === "share") {
     const url = location.href;
     if (navigator.share) navigator.share({title: APP_NAME, url}).catch(() => {});
