@@ -7,7 +7,7 @@ const RAW = "https://raw.githubusercontent.com/rjbcom4263-lgtm/tft-meta-data/mai
 
 let S = null, M = null, L = null;
 const ui = {comps: {tier: "all", sort: "tier"}, units: {cost: 0, sort: "avg", q: ""},
-            items: {kind: "full", sort: "avg", q: ""}, traits: {uq: false}, build: {q: ""}};
+            items: {kind: "full", sort: "avg", q: ""}, traits: {uq: false}, build: {q: ""}, augs: {q: ""}};
 
 // ---------- 도우미 ----------
 const $ = (s) => document.querySelector(s);
@@ -57,7 +57,7 @@ function unitIcon(u, o = {}) {
   const short = n.replace(/\s*\(.*\)/, "").slice(0, n.length > 4 ? 3 : 4);
   const star = o.star ? `<span class="st">${"★".repeat(o.star)}</span>` : "";
   const its = (o.items || []).slice(0, 3).map((i) => `<i title="${esc(nm(i))}">${esc(itemChar(i))}${imgTag(i, "")}</i>`).join("");
-  const label = o.label ? `<div class="n">${esc(o.label)}</div>` : "";
+  const label = o.label ? `<div class="n">${esc(o.label)}</div>` : o.name ? `<div class="nm">${esc(n.replace(/\s*\(.*\)/, "").slice(0, 4))}</div>` : "";
   return `<div class="u${o.big ? " big" : ""}${o.sel ? " sel" : ""}" ${o.attr || ""}>${star}<div class="p k${c}">${esc(short)}${imgTag(u, "")}</div>${its ? `<div class="it">${its}</div>` : ""}${label}</div>`;
 }
 
@@ -111,6 +111,27 @@ async function load() {
 
 // ---------- 화면: 덱 ----------
 const TIER_ORDER = {S: 0, A: 1, B: 2, C: 3, D: 4, "-": 5};
+const TANK = new Set(["garg", "warmog", "sunfire", "bramble", "dclaw", "crown", "even", "steadfast", "pv", "visage", "adaptive"]);
+const pinned = () => localStorage.getItem("pin") || "";
+const tierBox = (t, cls = "") => `<div class="tier ${t === "-" ? "x" : t} ${cls}">${t}</div>`;
+
+// 덱에 자주 나오는 시너지 아이콘(오른쪽 위)
+function traitRow(c) {
+  return c.traits.slice(0, 6).map(([t, n]) => `<span class="tb" title="${esc(nm(t))} ${n}">${img(t) ? imgTag(t, "") : esc(nm(t).slice(0, 1))}<b>${n}</b></span>`).join("");
+}
+
+// 게임 도우미처럼 촘촘한 덱 한 줄
+function compRow(c) {
+  const us = c.units.filter((u) => u.f >= 0.45).slice(0, 10);
+  const icons = us.map((u) => unitIcon(u.u, {star: u.s3 >= 0.5 ? 3 : 0, name: true,
+    items: c.carries.includes(u.u) || (u.i.length && u.i[0][1] >= 0.35) ? u.i.map((x) => x[0]) : []})).join("");
+  const pin = pinned() === c.id;
+  return `<a class="crow${pin ? " pinned" : ""}" href="#/comp/${enc(c.id)}">
+    <div class="row">${tierBox(c.tier, "sm")}<div class="grow"><span class="name">${esc(c.name)}</span>${pin ? '<span class="tag pin">고정</span>' : ""}</div><div class="tbs">${traitRow(c)}</div></div>
+    <div class="row" style="gap:6px;margin:4px 0 0"><span class="tag">${esc(c.style || c.auto_style || "")}</span>${c.src === "auto" ? '<span class="tag">자동 발견</span>' : ""}
+      <span class="mut grow" style="text-align:right">평균 <b class="w">${avg(c.avg)}</b>${delta(c.d, "avg")} · 순방 ${pct(c.top4)} · 픽 ${pct(c.pick)}</span></div>
+    <div class="units">${icons}</div></a>`;
+}
 
 function viewComps() {
   const st = ui.comps;
@@ -121,40 +142,116 @@ function viewComps() {
     rise: (a, b) => ((b.d && b.d[0]) || 0) - ((a.d && a.d[0]) || 0),
   };
   list = list.slice().sort(sorters[st.sort]);
-  const cards = list.map((c) => {
-    const us = c.units.filter((u) => u.f >= 0.45).slice(0, 10);
-    const icons = us.map((u) => unitIcon(u.u, {star: u.s3 >= 0.5 ? 3 : 0, items: c.carries.includes(u.u) || u.i.length && u.i[0][1] >= 0.35 ? u.i.map((x) => x[0]) : []})).join("");
-    return `<a class="card" href="#/comp/${enc(c.id)}">
-      <div class="row"><div class="tier ${c.tier === "-" ? "x" : c.tier}">${c.tier}</div>
-        <div class="grow"><div class="name">${esc(c.name)}${c.src === "auto" ? '<span class="tag">자동 발견</span>' : ""}</div>
-        <div class="mut">${esc(c.style || "")}${c.style ? " · " : ""}${c.g.toLocaleString()}판 · 평균 ${c.lv}레벨</div></div></div>
-      <div class="units">${icons}</div>${statGrid(c)}</a>`;
-  }).join("");
+  const p = pinned();
+  list.sort((a, b) => (b.id === p) - (a.id === p));
   return `<div class="bar">${chips([["all", "전체"], ["S", "S"], ["A", "A"], ["B", "B"], ["C", "C"], ["D", "D"]], st.tier, "tier")}
     <select class="sort" data-sort="comps">${[["tier", "티어순"], ["avg", "평균 등수"], ["top4", "순방률"], ["pick", "픽률"], ["rise", "오름세"]].map(([v, l]) => `<option value="${v}"${v === st.sort ? " selected" : ""}>${l}</option>`).join("")}</select></div>
-    ${cards || '<div class="empty">조건에 맞는 덱이 없어요</div>'}
-    <div class="mut" style="text-align:center;padding:6px">어느 덱에도 넣지 못한 판 ${S.other.g.toLocaleString()}개 (평균 ${avg(S.other.avg)}등)는 빼고 보여 줘요.<br>티어는 판수가 적으면 평균 4.5등 쪽으로 당겨서 매겨요.</div>`;
+    <div class="list">${list.map(compRow).join("") || '<div class="empty">조건에 맞는 덱이 없어요</div>'}</div>
+    <div class="mut" style="text-align:center;padding:8px">한국 챌린저·그랜드마스터 ${S.matches.toLocaleString()}판 · 어느 덱에도 넣지 못한 판 ${S.other.g.toLocaleString()}개는 빼고 보여 줘요.<br>판수가 30판보다 적은 덱은 티어 없이(–) 보여 줘요.</div>`;
+}
+
+// ---------- 배치판 (자동 배치, 참고용) ----------
+function tankShare(u) {
+  const r = S.units.find((x) => x.u === u);
+  if (!r || !r.items.length) return 0.5;
+  let t = 0, all = 0;
+  for (const [i, g] of r.items) { all += g; if (TANK.has(baseItem(i))) t += g; }
+  return all ? t / all : 0.5;
+}
+
+function place(row) {
+  // row: [[유닛, 별, [아이템]]] -> {"r,c": 유닛줄}. 앞줄(0)은 탱커, 뒷줄(3)은 딜러를 양 끝부터.
+  const cells = {};
+  const put = (r, order, x) => { for (const c of order) { const k = `${r},${c}`; if (!cells[k]) { cells[k] = x; return true; } } return false; };
+  const front = [3, 2, 4, 1, 5, 0, 6], backCarry = [0, 6, 1, 5, 2, 4, 3], backMid = [3, 2, 4, 1, 5, 0, 6];
+  const units = row.map((x) => {
+    const its = x[2] || [];
+    const tankItems = its.filter((i) => TANK.has(baseItem(i))).length;
+    const dmg = its.length - tankItems;
+    const ts = tankShare(x[0]);
+    const role = tankItems >= 1 && tankItems >= dmg ? "tank" : dmg >= 2 ? "carry" : ts >= 0.5 ? "tank" : "back";
+    return {x, role};
+  });
+  const order = {tank: 0, carry: 1, back: 2};
+  units.sort((a, b) => order[a.role] - order[b.role] || cost(b.x[0]) - cost(a.x[0]));
+  for (const {x, role} of units) {
+    if (role === "tank") put(0, front, x) || put(1, front, x);
+    else if (role === "carry") put(3, backCarry, x) || put(2, backCarry, x);
+    else put(3, backMid, x) || put(2, backMid, x) || put(1, front, x);
+  }
+  return cells;
+}
+
+function hexBoard(row) {
+  const cells = place(row);
+  let h = "";
+  for (let r = 0; r < 4; r++) {
+    h += `<div class="hrow${r % 2 ? " odd" : ""}">`;
+    for (let c = 0; c < 7; c++) {
+      const x = cells[`${r},${c}`];
+      h += x ? `<a class="hex k${cost(x[0])}" href="#/unit/${enc(x[0])}">${x[1] > 1 ? `<span class="st">${"★".repeat(x[1])}</span>` : ""}<span class="hn">${esc(nm(x[0]).replace(/\s*\(.*\)/, "").slice(0, 4))}</span>${imgTag(x[0], "")}${x[2].length ? `<span class="hi">${x[2].slice(0, 3).map((i) => `<i>${imgTag(i, "") || esc(itemChar(i))}</i>`).join("")}</span>` : ""}</a>`
+                : `<span class="hex empty"></span>`;
+    }
+    h += "</div>";
+  }
+  return `<div class="hboard">${h}</div>`;
 }
 
 function viewComp(id) {
   const c = S.comps.find((x) => x.id === id);
   if (!c) return `<div class="empty">이 덱을 찾지 못했어요</div>`;
   setTitle(c.name);
-  const rows = c.units.map((u) => `<tr class="link" data-href="#/unit/${enc(u.u)}"><td><div class="row">${unitIcon(u.u, {star: u.s3 >= 0.5 ? 3 : 0})}<div><div>${esc(nm(u.u))}</div><div class="mut">${u.i.map((x) => itemIcon(x[0]) + esc(nm(x[0]))).join(" · ")}</div></div></div></td><td>${pct(u.f)}</td><td>${pct(u.s3)}</td></tr>`).join("");
-  const traits = c.traits.map(([t, n, f]) => `<span class="trait">${traitIcon(t)}<b>${n}</b>${esc(nm(t))}<span class="mut">${pct(f)}</span></span>`).join("");
-  const g = c.guide || {};
-  const guide = [["운영", g.p], ["배치", g.pos], ["참고", g.nt]].filter((x) => x[1]).map(([k, v]) => `<div class="note"><b>${k}</b> ${esc(v)}</div>`).join("");
-  const augs = (c.augs || []).map(([a, why]) => `<div class="kv"><span>${esc(a)}</span><span class="mut">${esc(why)}</span></div>`).join("");
+  const tab = ui.compTab || "board";
+  const lvKeys = Object.keys(c.levels || {});
+  let lv = ui.compLv && c.levels[ui.compLv] ? ui.compLv : (lvKeys.includes("8") ? "8" : lvKeys[lvKeys.length - 1]);
+  const head = `<div class="crow static"><div class="row">${tierBox(c.tier, "sm")}<div class="grow"><span class="name">${esc(c.name)}</span></div><div class="tbs">${traitRow(c)}</div></div>
+      <div class="row" style="gap:6px;margin:4px 0 0"><span class="tag">${esc(c.style || c.auto_style || "")}</span>${c.src === "auto" ? '<span class="tag">자동 발견</span>' : ""}<span class="grow"></span>
+      <button class="btn ghost sm" data-act="pin" data-id="${esc(c.id)}">${pinned() === c.id ? "고정 풀기" : "이 덱 고정"}</button></div>
+      <div style="margin-top:8px">${statGrid(c, [["평균 레벨", c.lv]])}</div></div>`;
+  const tabs = [["board", "배치"], ["units", "유닛·아이템"], ["opts", "옵션"], ["augs", "증강"], ["guide", "공략·흐름"]];
+  let body = "";
+  if (tab === "board") {
+    const lvd = Object.entries(c.lvd || {}).map(([k, v]) => `<div class="lvd"><span>${k}레벨</span><div class="pbar"><i style="width:${(v * 100).toFixed(0)}%"></i></div><span>${pct(v)}</span></div>`).join("");
+    body = lvKeys.length ? `<div class="lvtabs">${lvKeys.map((k) => `<button class="${k === lv ? "on" : ""}" data-lv="${k}">Lv.${k}</button>`).join("")}</div>
+      ${hexBoard(c.levels[lv])}
+      <div class="mut" style="margin:6px 2px">이 레벨에서 상위권이 가장 많이 쓴 유닛·별·아이템이에요. 자리는 아이템을 보고 자동으로 놓은 참고용이에요.</div>
+      <h3>마지막 레벨 분포</h3><div class="sec">${lvd}</div>` : `<div class="empty">판수가 적어 레벨별 구성을 아직 못 만들었어요</div>`;
+  } else if (tab === "units") {
+    body = `<div class="sec"><table class="t"><tr><th>유닛 · 자주 든 아이템</th><th>등장</th><th>3성</th></tr>${c.units.map((u) => `<tr class="link" data-href="#/unit/${enc(u.u)}"><td><div class="row">${unitIcon(u.u, {star: u.s3 >= 0.5 ? 3 : 0})}<div><div>${esc(nm(u.u))}</div><div class="mut">${u.i.map((x) => itemIcon(x[0]) + esc(nm(x[0]))).join(" ")}</div></div></div></td><td>${pct(u.f)}</td><td>${pct(u.s3)}</td></tr>`).join("")}</table></div>
+      ${carryRecipes(c)}`;
+  } else if (tab === "opts") {
+    body = (c.opts || []).length ? `<div class="sec">${c.opts.map((o) => `<div class="kv"><span class="row" style="gap:4px">${o.add.map((u) => unitIcon(u)).join("")}</span><span class="mut" style="text-align:right">${o.g}판<br>평균 <b class="w">${avg(o.avg)}</b> · 순방 ${pct(o.top4)}</span></div>`).join("")}</div>
+      <div class="mut">8레벨 이상에서 핵심 유닛 말고 함께 쓴 유닛 조합이에요.</div>` : `<div class="empty">옵션을 만들 만큼 판수가 모이지 않았어요</div>`;
+  } else if (tab === "augs") {
+    const dag = (c.augs || []).map(([a, why]) => `<div class="kv"><span>${augTier(a)}${esc(a)}</span><span class="mut">${esc(why)}</span></div>`).join("");
+    body = `${dag ? `<h3>이 덱 추천 증강</h3><div class="sec">${dag}</div>` : '<div class="note">이 덱은 공략 자료에 추천 증강이 없어요. 아래 전체 등급표를 참고하세요.</div>'}
+      <a class="btn ghost" href="#/augs">증강 등급표 전체 보기</a>`;
+  } else {
+    const g = c.guide || {};
+    const guide = [["운영", g.p], ["배치", g.pos], ["참고", g.nt]].filter((x) => x[1]).map(([k, v]) => `<div class="note"><b>${k}</b> ${esc(v)}</div>`).join("");
+    body = `${guide || '<div class="note">공략 글이 없는 덱이에요.</div>'}${c.h && c.h.length > 1 ? `<h3>흐름</h3><div class="sec">${spark(c.h)}</div>` : ""}`;
+  }
   const core = c.units.filter((u) => u.f >= 0.5).map((u) => u.u).slice(0, 10);
-  return `<div class="sec"><div class="row"><div class="tier ${c.tier === "-" ? "x" : c.tier}">${c.tier}</div>
-      <div class="grow"><div class="name">${esc(c.name)}</div><div class="mut">${c.src === "auto" ? "수집한 판에서 자동으로 찾은 덱" : esc(c.style || "공략 덱")} · ${c.g.toLocaleString()}판</div></div></div>
-      <div style="margin-top:10px">${statGrid(c, [["평균 레벨", c.lv]])}</div>
-      ${c.h && c.h.length > 1 ? `<h3>흐름</h3>${spark(c.h)}` : ""}</div>
-    <h2>핵심 유닛</h2><div class="sec"><table class="t"><tr><th>유닛 · 자주 든 아이템</th><th>등장</th><th>3성</th></tr>${rows}</table></div>
-    ${traits ? `<h2>시너지</h2><div>${traits}</div>` : ""}
-    ${guide ? `<h2>공략</h2>${guide}` : ""}
-    ${augs ? `<h2>추천 증강</h2><div class="sec">${augs}</div>` : ""}
-    <div style="margin:16px 0"><a class="btn" href="#/build/${core.map(enc).join(",")}">덱 짜기에서 열기</a></div>`;
+  return `${head}<div class="ctabs">${tabs.map(([k, l]) => `<button class="${k === tab ? "on" : ""}" data-ctab="${k}">${l}</button>`).join("")}</div>${body}
+    <div style="margin:16px 0"><a class="btn ghost" href="#/build/${core.map(enc).join(",")}">덱 짜기에서 열기</a></div>`;
+}
+
+function augTier(name) {
+  const a = (M.AUG || []).find((x) => x[2] === name);
+  return a ? `<span class="tier ${esc(a[0])} xs">${esc(a[0])}</span>` : "";
+}
+
+// 딜러 아이템과 재료 조합
+function carryRecipes(c) {
+  const rows = c.units.filter((u) => u.i.length >= 2 && u.f >= 0.4).slice(0, 4).map((u) => {
+    const its = u.i.map(([i]) => {
+      const b = baseItem(i);
+      const rec = M.I && M.I[b] ? M.I[b][1].split(" ").map((x) => `${itemIcon(x)}${esc((M.CS && M.CS[x]) || x)}`).join(" + ") : "";
+      return `<div class="kv"><span>${itemIcon(i)}${esc(nm(i))}</span><span class="mut">${rec}</span></div>`;
+    }).join("");
+    return `<div class="sec"><div class="row" style="margin-bottom:4px">${unitIcon(u.u)}<b>${esc(nm(u.u))}</b></div>${its}</div>`;
+  }).join("");
+  return rows ? `<h3>딜러 아이템과 재료</h3>${rows}` : "";
 }
 
 // ---------- 화면: 챔피언 ----------
@@ -166,11 +263,11 @@ function viewUnits() {
               rise: (a, b) => ((b.d && b.d[0]) || 0) - ((a.d && a.d[0]) || 0)};
   list = list.slice().sort(so[st.sort]);
   const rows = list.map((u) => `<tr class="link" data-href="#/unit/${enc(u.u)}"><td><div class="row">${unitIcon(u.u)}<span>${esc(nm(u.u))}</span></div></td>
-    <td>${avg(u.avg)}${delta(u.d, "avg")}</td><td>${pct(u.top4)}</td><td>${pct(u.pick)}</td></tr>`).join("");
+    <td>${avg(u.avg)}${delta(u.d, "avg")}</td><td>${pct(u.top4)}</td><td>${pct(u.win)}</td><td>${pct(u.pick)}</td></tr>`).join("");
   return `<input class="search" data-q="units" placeholder="챔피언 이름" value="${esc(st.q)}">
     <div class="bar">${chips([[0, "전체"], [1, "1코"], [2, "2코"], [3, "3코"], [4, "4코"], [5, "5코"], [7, "특수"]], st.cost, "cost")}
     <select class="sort" data-sort="units">${[["avg", "평균 등수"], ["top4", "순방률"], ["pick", "픽률"], ["rise", "오름세"]].map(([v, l]) => `<option value="${v}"${v === st.sort ? " selected" : ""}>${l}</option>`).join("")}</select></div>
-    <div class="sec"><table class="t"><tr><th>챔피언</th><th>평균</th><th>순방</th><th>픽률</th></tr>${rows}</table></div>`;
+    <div class="sec"><table class="t"><tr><th>챔피언</th><th>평균</th><th>순방</th><th>1등</th><th>픽률</th></tr>${rows}</table></div>`;
 }
 
 function viewUnit(u) {
@@ -198,14 +295,14 @@ function viewItems() {
   const st = ui.items;
   const q = st.q.trim();
   let list = S.items.filter((i) => i.k === st.kind && (!q || nm(i.i).includes(q)));
-  const so = {avg: (a, b) => a.avg - b.avg, top4: (a, b) => b.top4 - a.top4, pick: (a, b) => b.g - a.g};
+  const so = {avg: (a, b) => a.avg - b.avg, dp: (a, b) => a.dp - b.dp, top4: (a, b) => b.top4 - a.top4, pick: (a, b) => b.g - a.g};
   list = list.slice().sort(so[st.sort]);
-  const rows = list.map((i) => `<tr class="link" data-href="#/item/${enc(i.i)}"><td>${itemIcon(i.i)}${esc(nm(i.i))}</td><td>${avg(i.avg)}</td><td>${pct(i.top4)}</td><td>${i.g.toLocaleString()}</td></tr>`).join("");
+  const rows = list.map((i) => `<tr class="link" data-href="#/item/${enc(i.i)}"><td>${itemIcon(i.i)}${esc(nm(i.i))}</td><td>${avg(i.avg)}</td><td class="${i.dp < -0.05 ? "good" : i.dp > 0.05 ? "bad" : ""}">${i.dp > 0 ? "+" : ""}${i.dp.toFixed(2)}</td><td>${pct(i.top4)}</td><td>${i.g.toLocaleString()}</td></tr>`).join("");
   return `<input class="search" data-q="items" placeholder="아이템 이름" value="${esc(st.q)}">
     <div class="bar">${chips(KINDS, st.kind, "kind")}
-    <select class="sort" data-sort="items">${[["avg", "평균 등수"], ["top4", "순방률"], ["pick", "많이 쓴 순"]].map(([v, l]) => `<option value="${v}"${v === st.sort ? " selected" : ""}>${l}</option>`).join("")}</select></div>
-    <div class="sec"><table class="t"><tr><th>아이템</th><th>평균</th><th>순방</th><th>판수</th></tr>${rows || '<tr><td colspan="4" class="mut">없어요</td></tr>'}</table></div>
-    <div class="mut">평균 등수는 그 아이템을 1개 이상 든 판의 평균이에요.</div>`;
+    <select class="sort" data-sort="items">${[["avg", "평균 등수"], ["dp", "등수 변화"], ["top4", "순방률"], ["pick", "많이 쓴 순"]].map(([v, l]) => `<option value="${v}"${v === st.sort ? " selected" : ""}>${l}</option>`).join("")}</select></div>
+    <div class="sec"><table class="t"><tr><th>아이템</th><th>평균</th><th>변화</th><th>순방</th><th>판수</th></tr>${rows || '<tr><td colspan="4" class="mut">없어요</td></tr>'}</table></div>
+    <div class="mut">평균은 그 아이템을 든 판의 평균 등수예요. 변화는 그 아이템을 든 챔피언이 평소보다 몇 등 좋아지는지(−가 좋음)예요.</div>`;
 }
 
 function viewItem(id) {
@@ -318,18 +415,25 @@ async function viewLadder() {
 }
 
 function viewAugs() {
-  setTitle("증강 티어");
-  let stat = "";
-  if (S.aug_ok && S.augments.length) {
-    stat = `<h2>실제 게임 통계</h2><div class="sec"><table class="t"><tr><th>증강</th><th>판수</th><th>평균</th><th>순방</th></tr>${S.augments.map((a) => `<tr><td>${esc(a.a)}</td><td>${a.g}</td><td>${avg(a.avg)}</td><td>${pct(a.top4)}</td></tr>`).join("")}</table></div>`;
-  } else {
-    stat = `<div class="note">라이엇 공식 자료에는 어떤 증강을 골랐는지가 나오지 않아서, 증강은 게임 통계 대신 공략 자료의 티어로 보여 줘요.</div>`;
-  }
+  setTitle("증강 등급");
+  const q = (ui.augs.q || "").trim();
+  const p = S.comps.find((c) => c.id === pinned());
+  const pinAugs = new Set(p ? (p.augs || []).map((a) => a[0]) : []);
+  const list = (M.AUG || []).filter((a) => !q || a[2].includes(q) || chosung(a[2]).includes(q));
   const groups = {};
-  for (const a of M.AUG || []) (groups[a[0]] = groups[a[0]] || []).push(a);
-  const tiers = Object.keys(groups).map((t) => `<h3><span class="tier ${esc(t)}" style="display:inline-grid;width:24px;height:24px;font-size:13px;margin-right:6px">${esc(t)}</span>${groups[t].length}개</h3>
-    <div class="sec">${groups[t].map((a) => `<div class="kv" style="display:block"><div>${esc(a[2])}</div><div class="mut">${esc(a[3])}</div></div>`).join("")}</div>`).join("");
-  return stat + tiers;
+  for (const a of list) (groups[a[0]] = groups[a[0]] || []).push(a);
+  const tiers = Object.keys(groups).map((t) => `<h3>${tierBox(t, "xs")} ${groups[t].length}개</h3>
+    <div class="sec">${groups[t].map((a) => `<div class="kv" style="display:block"><div>${esc(a[2])}${pinAugs.has(a[2]) ? '<span class="tag pin">고정 덱 추천</span>' : ""}</div><div class="mut">${esc(a[3])}</div></div>`).join("")}</div>`).join("");
+  const note = S.aug_ok ? "" : `<div class="note">등급은 공략 자료의 전문가 등급이에요. 라이엇 공식 자료에는 어떤 증강을 골랐는지가 없어서 승률 통계는 없어요.</div>`;
+  return `<input class="search" data-q="augs" placeholder="증강 이름 또는 초성 (예: ㄱㅅㄷ ㅍㅂ)" value="${esc(ui.augs.q || "")}">
+    ${p ? `<div class="mut" style="margin-bottom:6px">고정한 덱: <b>${esc(p.name)}</b> — 이 덱 추천 증강에 표시가 붙어요</div>` : ""}
+    ${tiers || '<div class="empty">찾는 증강이 없어요</div>'}${note}`;
+}
+
+// 한글 초성 검색: "계산된 패배" -> "ㄱㅅㄷ ㅍㅂ"
+function chosung(t) {
+  const C = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+  return [...t].map((ch) => { const c = ch.charCodeAt(0) - 0xac00; return c >= 0 && c < 11172 ? C[Math.floor(c / 588)] : ch; }).join("");
 }
 
 function viewInfo() {
@@ -355,7 +459,7 @@ function render(html, keepScroll) {
   window.scrollTo(0, keepScroll ? y : 0);
 }
 
-async function route() {
+async function route(keep) {
   if (!S) return;
   const [, page = "comps", ...rest] = (location.hash || "#/comps").split("/");
   const arg = rest.length ? decodeURIComponent(rest.join("/")) : undefined;
@@ -368,14 +472,17 @@ async function route() {
                  traits: viewTraits, trait: viewTrait, build: () => viewBuild(rest.length ? rest.join("/") : (board.length ? undefined : "")),
                  more: viewMore, ladder: viewLadder, augs: viewAugs, info: viewInfo};
   const fn = views[page] || viewComps;
-  render(await fn(arg));
+  render(await fn(arg), keep === true);
 }
 
 // ---------- 누르기 ----------
 document.addEventListener("click", (e) => {
-  const el = e.target.closest("[data-href],[data-tier],[data-cost],[data-kind],[data-uq],[data-toggle],[data-del],[data-add],[data-act]");
+  const el = e.target.closest("[data-lv],[data-ctab],[data-href],[data-tier],[data-cost],[data-kind],[data-uq],[data-toggle],[data-del],[data-add],[data-act]");
   if (!el) return;
   const d = el.dataset;
+  if (d.lv) { ui.compLv = d.lv; route(true); return; }
+  if (d.ctab) { ui.compTab = d.ctab; route(true); return; }
+  if (d.act === "pin") { localStorage.setItem("pin", pinned() === d.id ? "" : d.id); route(true); return; }
   if (d.href) { location.hash = d.href; return; }
   if (d.tier !== undefined) { ui.comps.tier = d.tier; render(viewComps(), true); return; }
   if (d.cost !== undefined) { ui.units.cost = +d.cost; render(viewUnits(), true); return; }
@@ -404,14 +511,23 @@ document.addEventListener("input", (e) => {
   if (!q) return;
   ui[q].q = e.target.value;
   const pos = e.target.selectionStart;
-  render({units: viewUnits, items: viewItems, build: viewBuild}[q](), true);
+  render({units: viewUnits, items: viewItems, build: viewBuild, augs: viewAugs}[q](), true);
   const box = document.querySelector(`[data-q="${q}"]`);
   box.focus();
   box.setSelectionRange(pos, pos);
 });
 
+// 안드로이드 떠 있는 창 안에서 열면(?overlay=1) 작게 보여 주고, × 로 창을 접어요.
+const OVERLAY = new URLSearchParams(location.search).has("overlay");
+if (OVERLAY) {
+  document.body.classList.add("overlay");
+  const x = document.createElement("button");
+  x.className = "more"; x.textContent = "×"; x.setAttribute("aria-label", "접기");
+  x.addEventListener("click", () => window.Overlay && window.Overlay.collapse());
+  $(".top").appendChild(x);
+}
 $("#back").addEventListener("click", () => (history.length > 1 ? history.back() : (location.hash = "#/comps")));
 $("#moreBtn").addEventListener("click", () => (location.hash = "#/more"));
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => { ui.compTab = "board"; ui.compLv = null; route(); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 load();

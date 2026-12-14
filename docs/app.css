@@ -94,3 +94,53 @@ h3{font-size:14px;margin:14px 0 6px;color:var(--mut);font-weight:600}
 .ti img{object-fit:contain;filter:brightness(1.6)}
 .ti.big{width:32px;height:32px;margin-right:4px}
 .u .it i{width:15px;height:15px}
+
+/* ---------- 촘촘한 덱 목록 (게임 도우미 느낌) ---------- */
+.list{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.crow{display:block;padding:10px 10px 8px;border-bottom:1px solid var(--line)}
+.crow:last-child{border-bottom:0}
+.crow:active{background:var(--card2)}
+.crow.static{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:10px}
+.crow.pinned{background:linear-gradient(90deg,rgba(91,156,255,.12),transparent 60%)}
+.crow .name{font-size:15.5px}
+.w{color:var(--tx)}
+.tier.sm{width:24px;height:24px;font-size:13px;border-radius:6px}
+.tier.xs{display:inline-grid;width:20px;height:20px;font-size:11px;border-radius:5px;margin-right:6px;vertical-align:middle}
+.tag.pin{background:var(--acc);color:#fff}
+.tbs{display:flex;gap:3px;flex:none}
+.tb{position:relative;width:22px;height:22px;border-radius:6px;background:#3a2c1c;display:grid;place-items:center;font-size:10px;overflow:hidden}
+.tb img{width:16px;height:16px;object-fit:contain;filter:brightness(1.6)}
+.tb b{position:absolute;right:0;bottom:-1px;font-size:8.5px;background:rgba(0,0,0,.65);padding:0 2px;border-radius:3px}
+.crow .units{margin:8px 0 2px;gap:4px}
+.u .nm{position:absolute;left:0;right:0;top:25px;font-size:10px;font-weight:700;text-shadow:0 0 3px #000,0 0 3px #000;z-index:1;white-space:nowrap;overflow:hidden}
+.u .p img{z-index:0}
+.btn.sm{padding:5px 10px;font-size:12.5px;border-radius:8px}
+.ctabs{display:flex;gap:4px;overflow-x:auto;margin:4px 0 10px;scrollbar-width:none}
+.ctabs button,.lvtabs button{flex:none;background:var(--card);border:1px solid var(--line);color:var(--mut);border-radius:999px;padding:6px 12px;font-size:13px}
+.ctabs button.on,.lvtabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.lvtabs{display:flex;gap:4px;overflow-x:auto;margin-bottom:8px}
+.lvd{display:grid;grid-template-columns:48px 1fr 44px;align-items:center;gap:8px;font-size:13px;padding:3px 0}
+.lvd span:last-child{text-align:right;color:var(--mut)}
+
+/* ---------- 육각형 배치판 ---------- */
+.hboard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 8px calc(var(--w) * .3);--w:min(54px,calc((min(100vw,720px) - 70px) / 7.5));--g:4px;display:flex;flex-direction:column;align-items:center}
+.hrow{display:flex;gap:var(--g);margin-bottom:calc(var(--w) * -0.27 + var(--g));transform:translateX(calc((var(--w) + var(--g)) / -4))}
+.hrow.odd{transform:translateX(calc((var(--w) + var(--g)) / 4))}
+.hex{position:relative;flex:none;width:var(--w);height:calc(var(--w) * 1.155);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);background:var(--card2);display:grid;place-items:center;overflow:hidden}
+.hex.empty{background:#232833}
+.hex:not(.empty){background:var(--c1)}
+.hex.k2:not(.empty){background:var(--c2)}.hex.k3{background:var(--c3)}.hex.k4{background:var(--c4)}.hex.k5{background:var(--c5)}.hex.k7{background:var(--c7)}
+.hex img{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);object-fit:cover;object-position:70% 20%;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+.hex .hn{position:relative;z-index:2;font-size:10px;font-weight:800;text-shadow:0 0 3px #000,0 0 3px #000}
+.hex .st{position:absolute;top:8%;z-index:2;font-size:8px;color:var(--c5);text-shadow:0 0 2px #000}
+.hex .hi{position:absolute;bottom:14%;z-index:2;display:flex;gap:1px}
+.hex .hi i{width:11px;height:11px;border-radius:2px;overflow:hidden;background:#2c3240;font-style:normal;font-size:7px;display:grid;place-items:center}
+.hex .hi i img{position:static;width:100%;height:100%;clip-path:none;inset:auto}
+
+/* ---------- 안드로이드 떠 있는 창 안 ---------- */
+body.overlay{font-size:13.5px}
+body.overlay .top{padding:6px 8px}
+body.overlay .top .ttl b{font-size:15px}
+body.overlay main{padding:8px 8px calc(64px + var(--safe-b))}
+body.overlay .tabs a{padding:5px 0 4px}
+body.overlay .stats b{font-size:12.5px}

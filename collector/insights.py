@@ -243,9 +243,38 @@ def comp_detail(bs, boards_n, cost):
     r = a.row(boards_n)
     r["lv"] = round(sum(k * v for k, v in lvl.items()) / g, 2)
     r["levels"] = level_boards(bs)
+    r["lvd"] = {str(k): round(v / g, 3) for k, v in sorted(lvl.items()) if v / g >= 0.02}
     r["units"] = units
     r["traits"] = traits
+    r["auto_style"] = auto_style(units, lvl, g, cost)
+    r["opts"] = variants(bs, units, cost)
     return a, r
+
+
+def auto_style(units, lvl, g, cost):
+    """운영 태그: 3성이 흔한 싼 유닛이 있으면 리롤, 아니면 주로 가는 레벨"""
+    rr = [u for u in units if u["s3"] >= 0.45 and u["f"] >= 0.5 and 0 < cost(u["u"]) <= 3]
+    if rr:
+        c = max(cost(u["u"]) for u in rr)
+        return f"{c}코 리롤 ({ {1: 5, 2: 6, 3: 7}[c] }레벨)"
+    hi = sum(v for k, v in lvl.items() if k >= 9) / g
+    return "빠른 9" if hi >= 0.5 else "빠른 8"
+
+
+def variants(bs, units, cost):
+    """핵심 유닛(등장 60% 이상) 밖에서 함께 쓰는 유닛 조합 -> 옵션"""
+    core = {u["u"] for u in units if u["f"] >= 0.6}
+    opts = defaultdict(Acc)
+    for pl, lv, us, trs, _ in bs:
+        if lv < 8:
+            continue
+        extra = sorted({u for u, _, _ in us} - core, key=lambda x: (-cost(x), x))[:3]
+        if extra:
+            opts[tuple(sorted(extra))].add(pl)
+    out = [{"add": list(k), "g": a.g, "avg": round(a.s / a.g, 3), "top4": round(a.t4 / a.g, 3)}
+           for k, a in opts.items() if a.g >= 5]
+    out.sort(key=lambda x: -x["g"])
+    return out[:5]
 
 
 def level_boards(bs):
@@ -316,7 +345,7 @@ def build(store, meta, unit_key, assign_comp, comps, history, updated, images=No
         else:
             tname = nm.names.get(key[1], key[1])
             r.update(id=f"a:{key[1]}:{key[2]}", name=f"{tname} {nm.names.get(key[2], key[2])}", src="auto",
-                     style="", carries=[key[2]], guide={}, augs=[])
+                     style=r["auto_style"], carries=[key[2]], guide={}, augs=[])
         r["score"] = round(shrunk_avg(a), 3)
         r["tier"] = tier_of(r["score"]) if a.g >= max(30, n * 0.005) else "-"   # 판이 너무 적으면 티어 없음
         out_comps.append(r)
@@ -361,6 +390,12 @@ def build(store, meta, unit_key, assign_comp, comps, history, updated, images=No
         units.append(r)
     units.sort(key=lambda r: r["avg"])
 
+    ua_avg = {u: a.s / a.g for u, a in ua.items() if a.g}
+    delta = defaultdict(lambda: [0.0, 0])
+    for u, per in uit.items():
+        for i, b in per.items():
+            delta[i][0] += b.s - ua_avg[u] * b.g
+            delta[i][1] += b.g
     items = []
     for i, a in ia.items():
         if i.startswith("x:") and a.g < 5:
@@ -369,6 +404,7 @@ def build(store, meta, unit_key, assign_comp, comps, history, updated, images=No
         r["i"] = i
         r["k"] = nm.kind(i)
         r["by"] = [[u, c] for u, c in ius[i].most_common(5)]
+        r["dp"] = round(delta[i][0] / delta[i][1], 3) if delta[i][1] else 0
         items.append(r)
     items.sort(key=lambda r: -r["g"])
 
