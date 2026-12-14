@@ -39,6 +39,12 @@ function rel(t) {
   return `${Math.round(s / 86400)}일 전`;
 }
 
+const img = (id) => (S.img && S.img[id]) || null;
+// 그림이 안 열리면 글자 아이콘으로 돌아가요.
+const imgTag = (id, cls) => (img(id) ? `<img class="${cls}" src="${esc(img(id))}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : "");
+const itemIcon = (id) => (img(id) ? `<span class="ii">${imgTag(id, "")}</span>` : "");
+const traitIcon = (id) => (img(id) ? `<span class="ti">${imgTag(id, "")}</span>` : "");
+
 function itemChar(id) {
   const b = baseItem(id);
   if (M.CS && M.CS[b]) return M.CS[b].slice(0, 1);
@@ -50,9 +56,9 @@ function unitIcon(u, o = {}) {
   const n = nm(u);
   const short = n.replace(/\s*\(.*\)/, "").slice(0, n.length > 4 ? 3 : 4);
   const star = o.star ? `<span class="st">${"★".repeat(o.star)}</span>` : "";
-  const its = (o.items || []).slice(0, 3).map((i) => `<i title="${esc(nm(i))}">${esc(itemChar(i))}</i>`).join("");
+  const its = (o.items || []).slice(0, 3).map((i) => `<i title="${esc(nm(i))}">${esc(itemChar(i))}${imgTag(i, "")}</i>`).join("");
   const label = o.label ? `<div class="n">${esc(o.label)}</div>` : "";
-  return `<div class="u${o.big ? " big" : ""}${o.sel ? " sel" : ""}" ${o.attr || ""}>${star}<div class="p k${c}">${esc(short)}</div>${its ? `<div class="it">${its}</div>` : ""}${label}</div>`;
+  return `<div class="u${o.big ? " big" : ""}${o.sel ? " sel" : ""}" ${o.attr || ""}>${star}<div class="p k${c}">${esc(short)}${imgTag(u, "")}</div>${its ? `<div class="it">${its}</div>` : ""}${label}</div>`;
 }
 
 function statGrid(r, extra = []) {
@@ -134,8 +140,8 @@ function viewComp(id) {
   const c = S.comps.find((x) => x.id === id);
   if (!c) return `<div class="empty">이 덱을 찾지 못했어요</div>`;
   setTitle(c.name);
-  const rows = c.units.map((u) => `<tr class="link" data-href="#/unit/${enc(u.u)}"><td><div class="row">${unitIcon(u.u, {star: u.s3 >= 0.5 ? 3 : 0})}<div><div>${esc(nm(u.u))}</div><div class="mut">${u.i.map((x) => esc(nm(x[0]))).join(" · ")}</div></div></div></td><td>${pct(u.f)}</td><td>${pct(u.s3)}</td></tr>`).join("");
-  const traits = c.traits.map(([t, n, f]) => `<span class="trait"><b>${n}</b>${esc(nm(t))}<span class="mut">${pct(f)}</span></span>`).join("");
+  const rows = c.units.map((u) => `<tr class="link" data-href="#/unit/${enc(u.u)}"><td><div class="row">${unitIcon(u.u, {star: u.s3 >= 0.5 ? 3 : 0})}<div><div>${esc(nm(u.u))}</div><div class="mut">${u.i.map((x) => itemIcon(x[0]) + esc(nm(x[0]))).join(" · ")}</div></div></div></td><td>${pct(u.f)}</td><td>${pct(u.s3)}</td></tr>`).join("");
+  const traits = c.traits.map(([t, n, f]) => `<span class="trait">${traitIcon(t)}<b>${n}</b>${esc(nm(t))}<span class="mut">${pct(f)}</span></span>`).join("");
   const g = c.guide || {};
   const guide = [["운영", g.p], ["배치", g.pos], ["참고", g.nt]].filter((x) => x[1]).map(([k, v]) => `<div class="note"><b>${k}</b> ${esc(v)}</div>`).join("");
   const augs = (c.augs || []).map(([a, why]) => `<div class="kv"><span>${esc(a)}</span><span class="mut">${esc(why)}</span></div>`).join("");
@@ -170,11 +176,11 @@ function viewUnits() {
 function viewUnit(u) {
   const r = S.units.find((x) => x.u === u);
   setTitle(nm(u));
-  const traits = (S.unit_traits[u] || []).map((t) => `<a class="trait" href="#/trait/${enc(t)}">${esc(nm(t))}</a>`).join("");
+  const traits = (S.unit_traits[u] || []).map((t) => `<a class="trait" href="#/trait/${enc(t)}">${traitIcon(t)}${esc(nm(t))}</a>`).join("");
   const lock = M.LOCK && M.LOCK[u] ? `<div class="note"><b>해금</b> ${esc(M.LOCK[u])}</div>` : "";
   if (!r) return `<div class="sec"><div class="row">${unitIcon(u, {big: true})}<div><div class="name">${esc(nm(u))}</div><div class="mut">${cost(u)}코스트</div></div></div><div style="margin-top:8px">${traits}</div>${lock}</div><div class="empty">아직 통계가 없어요</div>`;
   const stars = Object.entries(r.star).map(([s, [g, a]]) => `<tr><td>${"★".repeat(+s)}</td><td>${g.toLocaleString()}</td><td>${avg(a)}</td></tr>`).join("");
-  const items = r.items.map(([i, g, a, t4]) => `<tr class="link" data-href="#/item/${enc(i)}"><td>${esc(nm(i))}</td><td>${g}</td><td>${avg(a)}</td><td>${pct(t4)}</td></tr>`).join("");
+  const items = r.items.map(([i, g, a, t4]) => `<tr class="link" data-href="#/item/${enc(i)}"><td>${itemIcon(i)}${esc(nm(i))}</td><td>${g}</td><td>${avg(a)}</td><td>${pct(t4)}</td></tr>`).join("");
   const inComps = S.comps.map((c) => [c, c.units.find((x) => x.u === u)]).filter(([, x]) => x && x.f >= 0.4)
     .sort((a, b) => a[0].score - b[0].score).slice(0, 8)
     .map(([c, x]) => `<a class="kv" href="#/comp/${enc(c.id)}"><span><span class="tier ${c.tier === "-" ? "x" : c.tier}" style="display:inline-grid;width:22px;height:22px;font-size:12px;margin-right:6px">${c.tier}</span>${esc(c.name)}</span><span class="mut">등장 ${pct(x.f)}</span></a>`).join("");
@@ -194,7 +200,7 @@ function viewItems() {
   let list = S.items.filter((i) => i.k === st.kind && (!q || nm(i.i).includes(q)));
   const so = {avg: (a, b) => a.avg - b.avg, top4: (a, b) => b.top4 - a.top4, pick: (a, b) => b.g - a.g};
   list = list.slice().sort(so[st.sort]);
-  const rows = list.map((i) => `<tr class="link" data-href="#/item/${enc(i.i)}"><td>${esc(nm(i.i))}</td><td>${avg(i.avg)}</td><td>${pct(i.top4)}</td><td>${i.g.toLocaleString()}</td></tr>`).join("");
+  const rows = list.map((i) => `<tr class="link" data-href="#/item/${enc(i.i)}"><td>${itemIcon(i.i)}${esc(nm(i.i))}</td><td>${avg(i.avg)}</td><td>${pct(i.top4)}</td><td>${i.g.toLocaleString()}</td></tr>`).join("");
   return `<input class="search" data-q="items" placeholder="아이템 이름" value="${esc(st.q)}">
     <div class="bar">${chips(KINDS, st.kind, "kind")}
     <select class="sort" data-sort="items">${[["avg", "평균 등수"], ["top4", "순방률"], ["pick", "많이 쓴 순"]].map(([v, l]) => `<option value="${v}"${v === st.sort ? " selected" : ""}>${l}</option>`).join("")}</select></div>
@@ -209,7 +215,7 @@ function viewItem(id) {
   const recipe = M.I && M.I[b] ? M.I[b][1].split(" ").map((c) => (M.C && M.C[c]) || c).join(" + ") : "";
   if (!r) return `<div class="empty">아직 통계가 없어요</div>`;
   const by = r.by.map(([u, c]) => `<a href="#/unit/${enc(u)}" style="display:inline-block;margin:0 6px 6px 0;text-align:center">${unitIcon(u, {label: `${c}판`})}</a>`).join("");
-  return `<div class="sec"><div class="name">${esc(nm(id))}</div><div class="mut">${recipe ? esc(recipe) + " · " : ""}${r.g.toLocaleString()}판</div>
+  return `<div class="sec"><div class="row">${img(id) ? `<span class="ii big">${imgTag(id, "")}</span>` : ""}<div class="name">${esc(nm(id))}</div></div><div class="mut">${recipe ? esc(recipe) + " · " : ""}${r.g.toLocaleString()}판</div>
       <div style="margin-top:10px">${statGrid(r)}</div></div>
     <h2>많이 드는 챔피언</h2><div class="grid">${by}</div>`;
 }
@@ -221,7 +227,7 @@ function viewTraits() {
   const cards = list.map((t) => {
     const info = traitInfo(t.t);
     const rows = t.levels.map((l) => `<tr><td>${l.n ? `${l.n}명` : `${l.lv}단계`}</td><td>${avg(l.avg)}</td><td>${pct(l.top4)}</td><td>${pct(l.pick)}</td></tr>`).join("");
-    return `<a class="card" href="#/trait/${enc(t.t)}"><div class="row"><div class="grow"><div class="name">${esc(nm(t.t))}</div>
+    return `<a class="card" href="#/trait/${enc(t.t)}"><div class="row">${img(t.t) ? `<span class="ti big">${imgTag(t.t, "")}</span>` : ""}<div class="grow"><div class="name">${esc(nm(t.t))}</div>
       <div class="mut">${info ? esc(info[2]) + " · " : ""}${t.g.toLocaleString()}판</div></div></div>
       <table class="t" style="margin-top:6px"><tr><th>단계</th><th>평균</th><th>순방</th><th>픽률</th></tr>${rows}</table></a>`;
   }).join("");
@@ -236,7 +242,7 @@ function viewTrait(t) {
   const units = info ? info[4].split(" ") : uq ? [uq[1]] : [];
   const icons = units.sort((a, b) => cost(a) - cost(b)).map((u) => `<a href="#/unit/${enc(u)}" style="display:inline-block;margin:0 6px 6px 0">${unitIcon(u, {label: nm(u)})}</a>`).join("");
   const rows = r ? r.levels.map((l) => `<tr><td>${l.n ? `${l.n}명` : `${l.lv}단계`}</td><td>${l.g.toLocaleString()}</td><td>${avg(l.avg)}</td><td>${pct(l.top4)}</td><td>${pct(l.win)}</td></tr>`).join("") : "";
-  return `<div class="sec"><div class="name">${esc(nm(t))}</div>${info ? `<div class="mut">${esc(info[2])}</div><div class="note">${esc(info[3])}</div>` : ""}${uq ? `<div class="note">${esc(uq[2])}</div>` : ""}</div>
+  return `<div class="sec"><div class="row">${img(t) ? `<span class="ti big">${imgTag(t, "")}</span>` : ""}<div class="name">${esc(nm(t))}</div></div>${info ? `<div class="mut">${esc(info[2])}</div><div class="note">${esc(info[3])}</div>` : ""}${uq ? `<div class="note">${esc(uq[2])}</div>` : ""}</div>
     <h2>챔피언</h2><div class="grid">${icons}</div>
     ${rows ? `<h2>단계별 통계</h2><div class="sec"><table class="t"><tr><th>단계</th><th>판수</th><th>평균</th><th>순방</th><th>1등</th></tr>${rows}</table></div>` : ""}`;
 }
@@ -261,7 +267,7 @@ function viewBuild(arg) {
   const set = new Set(board);
   const tr = activeTraits(board);
   const style = (x) => (x.lv === 0 ? "off" : x.lv >= x.max ? "on3" : x.lv >= 2 ? "on2" : "on1");
-  const traits = tr.map((x) => `<span class="trait ${style(x)}"><b>${x.n}</b>${esc(nm(x.t))}<span class="mut">${x.bp.join("/")}</span></span>`).join("");
+  const traits = tr.map((x) => `<span class="trait ${style(x)}">${traitIcon(x.t)}<b>${x.n}</b>${esc(nm(x.t))}<span class="mut">${x.bp.join("/")}</span></span>`).join("");
   const match = S.comps.map((c) => {
     const core = c.units.filter((u) => u.f >= 0.5).map((u) => u.u);
     const hit = core.filter((u) => set.has(u)).length;

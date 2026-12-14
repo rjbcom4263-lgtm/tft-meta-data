@@ -81,3 +81,16 @@ h3{font-size:14px;margin:14px 0 6px;color:var(--mut);font-weight:600}
 .sheet a{display:block;padding:14px 12px;border-radius:10px;font-size:15px}
 .sheet a:active{background:var(--card2)}
 @media (min-width:600px){.stats{grid-template-columns:repeat(5,1fr)}}
+
+/* 그림: 글자 아이콘 위에 덮어요. 그림이 없거나 안 열리면 글자가 보여요. */
+.u .p{position:relative}
+.u .p img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:70% 20%}
+.u .it i{position:relative}
+.u .it i img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:3px}
+.ii{display:inline-block;width:20px;height:20px;border-radius:4px;overflow:hidden;vertical-align:middle;margin-right:6px;background:var(--card2)}
+.ii img,.ti img{width:100%;height:100%;object-fit:cover;display:block}
+.ii.big{width:40px;height:40px;border-radius:8px;margin-right:4px}
+.ti{display:inline-block;width:16px;height:16px;vertical-align:middle;margin-right:2px}
+.ti img{object-fit:contain;filter:brightness(1.6)}
+.ti.big{width:32px;height:32px;margin-right:4px}
+.u .it i{width:15px;height:15px}

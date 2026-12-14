@@ -416,8 +416,17 @@ def write_insights(meta, store, comps, updated=None):
         hist_path = os.path.join(DOCS, "history.json")
         history = read_json(hist_path, [])
         umap = load_meta()[1]
+        img_path = os.path.join(DATA, "images.json")
+
+        def images(raw_by_app):
+            import images as im
+            out, cache = im.resolve(raw_by_app, read_json(img_path, {}), log)
+            write_json(img_path, cache)
+            log(f"  [그림] {len(out)}/{len(raw_by_app)}개 찾음")
+            return out
+
         st2, history = insights.build(store, meta, lambda c: unit_key(umap, c), assign_comp, comps,
-                                      history, updated)
+                                      history, updated, images=images)
         write_json(os.path.join(DOCS, "stats2.json"), st2)
         write_json(hist_path, history)
         log(f"  앱 통계: 덱 {len(st2['comps'])}개, 시너지 {len(st2['traits'])}개, 증강 {len(st2['augments'])}개")

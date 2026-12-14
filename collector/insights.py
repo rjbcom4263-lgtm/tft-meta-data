@@ -74,6 +74,7 @@ class Names:
         self.ko_item = {v[0]: k for k, v in meta.get("I", {}).items()}
         self.trait_map = {}
         self.names = {}   # 앱에 보낼 id -> 표시 이름
+        self.raw = {}     # 앱에 보낼 id -> 라이엇 원래 id (그림 찾기용)
 
     # 시너지: 이름이 같으면 바로, 다르면(DA_Mosher19 = Rock 처럼) 같이 나오는 유닛으로 맞춰요.
     def learn_traits(self, store):
@@ -193,10 +194,14 @@ def boards(store, nm):
             us = []
             for cid, star, its in p[2]:
                 u = nm.unit_key(cid) or "x:" + bare(cid)
+                nm.raw.setdefault(u, cid)
+                for i in its:
+                    nm.raw.setdefault(nm.item(i), i)
                 us.append((u, star, [nm.item(i) for i in its]))
             trs = []
             for t in p[3]:
                 tid, _ = nm.trait(t[0])
+                nm.raw.setdefault(tid, t[0])
                 trs.append((tid, t[3], t[1], t[2]))
             augs = [bare(a) for a in (p[4] if len(p) > 4 else [])]
             out.append((p[0], p[1], us, trs, augs))
@@ -243,7 +248,7 @@ def comp_detail(bs, boards_n, cost):
 
 
 # ---------- 전체 ----------
-def build(store, meta, unit_key, assign_comp, comps, history, updated):
+def build(store, meta, unit_key, assign_comp, comps, history, updated, images=None):
     nm = Names(meta, unit_key)
     nm.learn_traits(store)
     bs = boards(store, nm)
@@ -401,6 +406,7 @@ def build(store, meta, unit_key, assign_comp, comps, history, updated):
         "unit_traits": {u: sorted(v) for u, v in unit_traits.items()},
         "trait_bp": {k: v for k, v in tlevels.items()},
         "names": nm.names,
+        "img": images(nm.raw) if images else {},
         "unmatched_traits": sorted(r for r in {t[0] for m in store for p in m["p"] for t in p[3]}
                                    if r not in nm.trait_map),
     }

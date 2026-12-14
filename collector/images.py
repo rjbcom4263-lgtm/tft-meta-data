@@ -1,0 +1,98 @@
+"""챔피언·아이템·시너지 그림 주소 찾기.
+
+라이엇 공식 Data Dragon(tft-champion/tft-item/tft-trait.json)에서 먼저 찾고,
+없으면 CommunityDragon(cdragon/tft/ko_kr.json)에서 찾아요. 그림 파일을 저장소에 받지는 않고 주소만 남겨요.
+결과는 data/images.json 에 하루 동안 저장해 두고 다시 써요.
+"""
+import json
+import re
+import time
+import urllib.request
+
+DD = "https://ddragon.leagueoflegends.com"
+CD = "https://raw.communitydragon.org/latest"
+UA = {"User-Agent": "tft-meta-data-collector"}
+
+
+def get(url, timeout=60):
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def key(s):
+    return re.sub(r"[^a-z0-9]", "", str(s or "").lower())
+
+
+def from_ddragon(log):
+    out = {}
+    ver = get(f"{DD}/api/versions.json")[0]
+    for kind in ("tft-champion", "tft-item", "tft-trait"):
+        try:
+            data = get(f"{DD}/cdn/{ver}/data/ko_KR/{kind}.json").get("data", {})
+        except Exception as e:  # noqa: BLE001
+            log(f"  [그림] Data Dragon {kind} 실패: {e!r}")
+            continue
+        for k, v in data.items():
+            img = (v.get("image") or {}).get("full")
+            if not img:
+                continue
+            url = f"{DD}/cdn/{ver}/img/{(v.get('image') or {}).get('group') or kind}/{img}"
+            for name in (v.get("id"), k.rsplit("/", 1)[-1]):
+                if name:
+                    out.setdefault(key(name), url)
+    log(f"  [그림] Data Dragon {ver}: {len(out)}개")
+    return out
+
+
+def cd_url(path):
+    if not path:
+        return None
+    p = path.lower().replace(".tex", ".png").replace(".dds", ".png")
+    return f"{CD}/game/{p}"
+
+
+def from_cdragon(log):
+    out = {}
+    d = get(f"{CD}/cdragon/tft/ko_kr.json", timeout=120)
+    for it in d.get("items", []):
+        u = cd_url(it.get("icon"))
+        if u and it.get("apiName"):
+            out.setdefault(key(it["apiName"]), u)
+    for s in (d.get("sets") or {}).values():
+        for c in s.get("champions", []):
+            u = cd_url(c.get("squareIcon") or c.get("tileIcon") or c.get("icon"))
+            if u and c.get("apiName"):
+                out.setdefault(key(c["apiName"]), u)
+        for t in s.get("traits", []):
+            u = cd_url(t.get("icon"))
+            if u and t.get("apiName"):
+                out.setdefault(key(t["apiName"]), u)
+    log(f"  [그림] CommunityDragon: {len(out)}개")
+    return out
+
+
+def resolve(raw_by_app, cached, log, max_age=86400):
+    """raw_by_app: {앱 id: 라이엇 원래 id} -> ({앱 id: 그림 주소}, 저장할 캐시)"""
+    now = time.time()
+    table = cached.get("table") if cached and now - cached.get("at", 0) < max_age else None
+    if not table:
+        table = {}
+        for fn in (from_ddragon, from_cdragon):
+            try:
+                for k, v in fn(log).items():
+                    table.setdefault(k, v)
+            except Exception as e:  # noqa: BLE001
+                log(f"  [그림] {fn.__name__} 실패: {e!r}")
+        if not table and cached and cached.get("table"):
+            table = cached["table"]          # 둘 다 실패하면 예전 표를 그대로 써요
+        cached = {"at": now if table else 0, "table": table}
+    out = {}
+    for app_id, raw in raw_by_app.items():
+        cands = [raw, re.sub(r"Radiant$|_Radiant$", "", raw)]
+        for c in cands:
+            u = table.get(key(c))
+            if u:
+                out[app_id] = u
+                break
+    return out, cached
