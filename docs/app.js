@@ -590,6 +590,27 @@ document.addEventListener("input", (e) => {
   box.setSelectionRange(pos, pos);
 });
 
+// 글자·아이콘 크기: － / ＋ 로 화면 전체 배율을 바꾸고 기억해요.
+const ZOOM_KEY = new URLSearchParams(location.search).has("overlay") ? "zoomOverlay" : "zoom";
+function setZoom(z) {
+  z = Math.round(Math.min(1.4, Math.max(0.7, z)) * 10) / 10;
+  document.documentElement.style.zoom = z === 1 ? "" : z;
+  try { localStorage.setItem(ZOOM_KEY, z); } catch (e) {}
+  return z;
+}
+let zoom = setZoom(parseFloat(localStorage.getItem(ZOOM_KEY)) || 1);
+{
+  const box = document.createElement("span");
+  box.className = "zoom";
+  for (const [t, d, l] of [["－", -0.1, "작게"], ["＋", 0.1, "크게"]]) {
+    const b = document.createElement("button");
+    b.textContent = t; b.setAttribute("aria-label", "화면 " + l);
+    b.addEventListener("click", () => { zoom = setZoom(zoom + d); });
+    box.appendChild(b);
+  }
+  $(".top").insertBefore(box, $("#moreBtn"));
+}
+
 // 안드로이드 떠 있는 창 안에서 열면(?overlay=1) 작게 보여 주고, × 로 창을 접어요.
 const OVERLAY = new URLSearchParams(location.search).has("overlay");
 if (OVERLAY) {
