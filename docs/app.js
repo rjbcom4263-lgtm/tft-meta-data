@@ -153,7 +153,9 @@ function viewComps() {
   return `<div class="bar">${chips([["all", "전체"], ["S", "S"], ["A", "A"], ["B", "B"], ["C", "C"], ["D", "D"]], st.tier, "tier")}
     <select class="sort" data-sort="comps">${[["tier", "티어순"], ["avg", "평균 등수"], ["top4", "순방률"], ["pick", "픽률"], ["rise", "오름세"]].map(([v, l]) => `<option value="${v}"${v === st.sort ? " selected" : ""}>${l}</option>`).join("")}</select></div>
     <div class="list">${list.map(compRow).join("") || '<div class="empty">조건에 맞는 덱이 없어요</div>'}</div>
-    <div class="mut" style="text-align:center;padding:8px">한국 챌린저·그랜드마스터 ${S.matches.toLocaleString()}판 · 어느 덱에도 넣지 못한 판 ${S.other.g.toLocaleString()}개는 빼고 보여 줘요.<br>판수가 30판보다 적은 덱은 티어 없이(–) 보여 줘요.</div>`;
+    <div class="mut" style="text-align:center;padding:8px">${S.comps_src === "metatft"
+      ? `MetaTFT 기준 덱이에요: 전 세계 다이아 이상 최근 3일 ${(S.comps_games || 0).toLocaleString()}판.<br>픽률 0.3%보다 적은 덱은 티어 없이(–) 보여 줘요.`
+      : `한국 챌린저·그랜드마스터 ${S.matches.toLocaleString()}판 · 어느 덱에도 넣지 못한 판 ${S.other.g.toLocaleString()}개는 빼고 보여 줘요.<br>판수가 30판보다 적은 덱은 티어 없이(–) 보여 줘요.`}</div>`;
 }
 
 // ---------- 배치판 (자동 배치, 참고용) ----------
@@ -296,8 +298,8 @@ function viewComp(id) {
     body = `<div class="sec"><table class="t"><tr><th>유닛 · 자주 든 아이템</th><th>등장</th><th>3성</th></tr>${c.units.map((u) => `<tr class="link" data-href="#/unit/${enc(u.u)}"><td><div class="row">${unitIcon(u.u, {star: u.s3 >= 0.5 ? 3 : 0})}<div><div>${esc(nm(u.u))}</div><div class="mut">${u.i.map((x) => itemIcon(x[0]) + esc(nm(x[0]))).join(" ")}</div></div></div></td><td>${pct(u.f)}</td><td>${pct(u.s3)}</td></tr>`).join("")}</table></div>
       ${carryRecipes(c)}`;
   } else if (tab === "opts") {
-    body = (c.opts || []).length ? `<div class="sec">${c.opts.map((o) => `<div class="kv"><span class="row" style="gap:4px">${o.add.map((u) => unitIcon(u)).join("")}</span><span class="mut" style="text-align:right">${o.g}판<br>평균 <b class="w">${avg(o.avg)}</b> · 순방 ${pct(o.top4)}</span></div>`).join("")}</div>
-      <div class="mut">8레벨 이상에서 핵심 유닛 말고 함께 쓴 유닛 조합이에요.</div>` : `<div class="empty">옵션을 만들 만큼 판수가 모이지 않았어요</div>`;
+    body = (c.opts || []).length ? `<div class="sec">${c.opts.map((o) => `<div class="kv"><span class="row" style="gap:4px">${o.add.map((u) => unitIcon(u)).join("")}</span><span class="mut" style="text-align:right">${o.g.toLocaleString()}판<br>평균 <b class="w">${avg(o.avg)}</b>${o.top4 != null ? ` · 순방 ${pct(o.top4)}` : ""}</span></div>`).join("")}</div>
+      <div class="mut">${c.src === "mt" ? "가장 많이 가는 레벨에서 핵심 유닛 말고 함께 쓴 유닛 조합이에요 (그 구성의 평균 등수)." : "8레벨 이상에서 핵심 유닛 말고 함께 쓴 유닛 조합이에요."}</div>` : `<div class="empty">옵션을 만들 만큼 판수가 모이지 않았어요</div>`;
   } else if (tab === "augs") {
     const dag = (c.augs || []).map(([a, why]) => `<div class="kv"><span>${augTier(a)}${esc(a)}</span><span class="mut">${esc(why)}</span></div>`).join("");
     body = `${dag ? `<h3>이 덱 추천 증강</h3><div class="sec">${dag}</div>` : '<div class="note">이 덱은 공략 자료에 추천 증강이 없어요. 아래 전체 등급표를 참고하세요.</div>'}
