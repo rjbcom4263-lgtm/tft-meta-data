@@ -211,3 +211,9 @@ body.overlay .toast{bottom:44px}
 .arow .ad{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .arow .grow{min-width:0}
 .arow.open .ad{white-space:normal;overflow:visible}
+
+/* 덱 짜기 머리줄 */
+.bhead{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:2px 2px 8px}
+.bhead b{font-size:17px}
+.bacts{display:flex;gap:6px;margin-top:8px}
+.bacts .btn{flex:1}

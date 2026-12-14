@@ -396,7 +396,7 @@ public class OverlayService extends Service {
             }
             return;
         }
-        ui.postDelayed(this::capture, 150);
+        ui.postDelayed(this::capture, 60);
     }
 
     private void onConsent(int code, Intent data) {
@@ -416,7 +416,7 @@ public class OverlayService extends Service {
             toast("화면 읽기를 시작하지 못했어요");
             return;
         }
-        ui.postDelayed(this::capture, 600);         // 허락 창이 사라질 때까지 잠깐 기다려요
+        ui.postDelayed(this::capture, 450);         // 허락 창이 사라질 때까지 잠깐 기다려요
     }
 
     private void capture() {
@@ -447,10 +447,10 @@ public class OverlayService extends Service {
 
     /** 읽은 글자를 웹 화면(app.js augMatch)에 넘겨 증강 이름과 맞춰요. */
     private void match(String payload, int tries) {
-        if (tries == 6 && !open) showPanel();       // 웹 화면이 아직 준비 안 됐으면 창을 열어 깨워요
+        if (tries == 8 && !open) showPanel();       // 웹 화면이 아직 준비 안 됐으면 창을 열어 깨워요
         web.evaluateJavascript("(window.augMatch && augMatch(" + payload + ")) || null", v -> {
             if (v == null || "null".equals(v)) {
-                if (tries < 20) ui.postDelayed(() -> match(payload, tries + 1), 400);
+                if (tries < 30) ui.postDelayed(() -> match(payload, tries + 1), 250);
                 else { hideBusy(); toast("공략 자료를 아직 받지 못했어요"); }
                 return;
             }

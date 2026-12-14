@@ -498,10 +498,11 @@ function viewBuild(arg) {
   const pool = Object.keys(M.U).filter((u) => !q || nm(u).includes(q) || u.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => cost(a) - cost(b) || nm(a).localeCompare(nm(b), "ko"));
   const grid = pool.map((u) => `<span data-toggle="${esc(u)}">${unitIcon(u, {label: nm(u), sel: set.has(u)})}</span>`).join("");
-  const slots = board.map((u) => `<span data-del="${esc(u)}">${unitIcon(u)}</span>`).join("") || '<span class="mut" style="padding:12px">아래에서 챔피언을 눌러 넣어요. 넣은 챔피언을 누르면 빠져요.</span>';
-  return `<div class="row" style="margin-bottom:8px"><div class="grow"><b>${board.length}명</b> <span class="mut">· ${board.length}레벨에 맞는 인원</span></div>
-      <button class="btn" data-act="tcode" data-units="${esc(board.join(","))}" data-what="이 덱">팀 코드 복사</button><button class="btn ghost" data-act="share">링크 공유</button><button class="btn ghost" data-act="clear">비우기</button></div>
+  const slots = board.map((u) => `<span data-del="${esc(u)}">${unitIcon(u)}</span>`).join("") || '<span class="mut" style="padding:12px">비어 있어요. 넣은 챔피언을 다시 누르면 빠져요.</span>';
+  const n = board.length;
+  return `<div class="bhead"><b>내 덱</b><span class="mut">${n ? `챔피언 ${n}명` : "아래 챔피언을 눌러 넣어 보세요"}</span></div>
     <div class="slots">${slots}</div>
+    ${n ? `<div class="bacts"><button class="btn sm" data-act="tcode" data-units="${esc(board.join(","))}" data-what="이 덱">팀 코드 복사</button><button class="btn ghost sm" data-act="share">링크 공유</button><button class="btn ghost sm" data-act="clear">비우기</button></div>` : ""}
     <div style="margin:10px 0">${traits || ""}</div>
     ${matches ? `<h2>비슷한 덱</h2>${matches}` : ""}
     <h2>챔피언</h2><input class="search" data-q="build" placeholder="챔피언 이름" value="${esc(ui.build.q)}">
@@ -631,6 +632,11 @@ function augDecks(name, full) {
   return out;
 }
 
+// 게임 위 창에서는 전체 증강 목록을 미리 받아 둬요 (처음 읽을 때 기다리지 않게)
+setTimeout(() => {
+  if (AUGALL === null && !augMatch.loading && (window.Overlay || new URLSearchParams(location.search).has("overlay")))
+    augMatch.loading = getJSON("augments.json").then((j) => { AUGALL = j; }, () => { AUGALL = false; }).then(() => { augPool.cache = null; });
+}, 1500);
 function augMatch(p) {
   if (!M || !S || !p) return null;
   if (AUGALL === null) {               // 처음 한 번 전체 증강 목록을 받아요 (못 받으면 등급표만 써요)
