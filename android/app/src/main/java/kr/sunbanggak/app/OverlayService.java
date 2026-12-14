@@ -158,9 +158,12 @@ public class OverlayService extends Service {
     @SuppressLint("ClickableViewAccessibility")
     private void addBubble() {
         bubble = new ImageView(this);
-        bubble.setImageResource(R.drawable.ic_bubble);
+        // 켤 때마다 아이콘 10개 중 하나를 무작위로 골라요
+        int[] pics = {R.drawable.bubble_0, R.drawable.bubble_1, R.drawable.bubble_2, R.drawable.bubble_3, R.drawable.bubble_4,
+                R.drawable.bubble_5, R.drawable.bubble_6, R.drawable.bubble_7, R.drawable.bubble_8, R.drawable.bubble_9};
+        bubble.setImageResource(pics[new java.util.Random().nextInt(pics.length)]);
         bubble.setAlpha(IDLE);
-        int size = dp(44);
+        int size = dp(52);
         bp = new WindowManager.LayoutParams(size, size, type(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
