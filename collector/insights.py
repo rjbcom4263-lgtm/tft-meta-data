@@ -306,7 +306,7 @@ def level_boards(bs):
 
 
 # ---------- 전체 ----------
-def build(store, meta, unit_key, assign_comp, comps, history, updated, images=None):
+def build(store, meta, unit_key, assign_comp, comps, history, updated, images=None, mt=None, log=print):
     nm = Names(meta, unit_key)
     nm.learn_traits(store)
     bs = boards(store, nm)
@@ -353,6 +353,16 @@ def build(store, meta, unit_key, assign_comp, comps, history, updated, images=No
         out_comps.append(r)
     out_comps.sort(key=lambda r: r["score"])
     a_other, r_other = comp_detail(other, n, cost)
+    # MetaTFT 덱(전 세계 다이아 이상 수십만 판)을 받았으면 그걸 덱 목록으로 써요
+    mt_comps = None
+    if mt:
+        import metatft
+        try:
+            mt_comps = metatft.convert(mt, nm, cost, assign_comp, comps, guide, dag, log)
+        except Exception as e:  # noqa: BLE001
+            log(f"  [MetaTFT] 덱으로 바꾸지 못했어요: {e!r}")
+    if mt_comps:
+        out_comps = mt_comps
 
     # 2) 유닛
     ua, ustar, uit = defaultdict(Acc), defaultdict(lambda: defaultdict(Acc)), defaultdict(lambda: defaultdict(Acc))
@@ -469,9 +479,14 @@ def build(store, meta, unit_key, assign_comp, comps, history, updated, images=No
     for app_id, ko in (pics.get("ko") or {}).items():
         if ko and app_id not in unit_ids and not app_id.startswith("e:"):
             nm.names[app_id] = ko
+    if mt_comps:
+        import metatft
+        metatft.name_comps(mt_comps, nm.names)
     # 덱 이름에 있는 챔피언이 실제 그 덱에서 거의 안 쓰이면(30% 미만) 이름에서 빼요
     ko_unit = {v[0]: k for k, v in meta.get("U", {}).items() if isinstance(v, list)}
     for c in out_comps:
+        if c.get("src") == "mt":
+            continue
         f = {u["u"]: u["f"] for u in c["units"]}
         name = c["name"]
         for ko, k in sorted(ko_unit.items(), key=lambda x: -len(x[0])):
@@ -483,7 +498,8 @@ def build(store, meta, unit_key, assign_comp, comps, history, updated, images=No
         "v": 2, "updated": updated, "boards": n, "matches": len(store),
         "patch": meta["INFO"].get("patch", ""), "meta": meta["INFO"].get("ver", ""),
         "base": base["t"] if base else None,
-        "comps": out_comps, "other": r_other, "units": units, "items": items, "traits": traits,
+        "comps": out_comps, "comps_src": "metatft" if mt_comps else "own",
+        "comps_games": mt.get("total", 0) if mt_comps else 0, "other": r_other, "units": units, "items": items, "traits": traits,
         "augments": augments, "aug_ok": bool(augments),
         "unit_traits": {u: sorted(v) for u, v in unit_traits.items()},
         "trait_bp": {k: v for k, v in tlevels.items()},

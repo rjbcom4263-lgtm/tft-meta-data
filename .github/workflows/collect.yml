@@ -26,6 +26,7 @@ jobs:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
         run: python collector/collect.py
       - name: 결과 올리기
+        if: success() || failure()     # 라이엇 키가 거부돼도 MetaTFT 덱은 올려요
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

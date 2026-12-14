@@ -426,8 +426,12 @@ def write_insights(meta, store, comps, updated=None):
             log(f"  [그림] {len(out)}/{len(raw_by_app)}개 찾음, 사거리 {len(rng)}개, 공식 이름 {len(ko)}개")
             return {"img": out, "range": rng, "ko": ko}
 
+        mt = None
+        if os.environ.get("METATFT", "1") != "0":
+            import metatft
+            mt = metatft.fetch(os.environ.get("TFT_SET", "TFTSet19"), log)
         st2, history = insights.build(store, meta, lambda c: unit_key(umap, c), assign_comp, comps,
-                                      history, updated, images=images)
+                                      history, updated, images=images, mt=mt, log=log)
         write_json(os.path.join(DOCS, "stats2.json"), st2)
         try:
             import teamcode
@@ -478,6 +482,9 @@ def main():
             shape = re.sub(r"[A-Za-z0-9]", "x", KEY)
             log(f"  [키 모양] RGAPI- 로 시작: {KEY.startswith('RGAPI-')}, 글자 수: {len(KEY)} (정상은 42), "
                 f"따옴표/공백/= 포함: {any(c in KEY for c in chr(34) + chr(39) + ' =')}, 모양: {shape[:6]}…")
+            # 라이엇 키가 없어도 MetaTFT 덱은 새로 받아서 올려요
+            log("  덱 목록은 MetaTFT 자료로 새로 만들어요")
+            write_insights(meta, store, comps)
             return 3
         raise
     store = prune(store)
