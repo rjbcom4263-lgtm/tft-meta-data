@@ -1,6 +1,6 @@
 {
-  "name": "TFT 메타 도우미",
-  "short_name": "TFT 메타",
+  "name": "순방각 - TFT 메타",
+  "short_name": "순방각",
   "start_url": "./#/comps",
   "scope": "./",
   "display": "standalone",

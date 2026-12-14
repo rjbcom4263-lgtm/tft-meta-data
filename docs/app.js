@@ -2,7 +2,7 @@
  * 자료: stats2.json (수집기가 6시간마다 만드는 통계), meta.json (덱 공략·시너지·아이템 이름), stats.json (랭킹표)
  */
 "use strict";
-const APP_NAME = "TFT 메타 도우미";
+const APP_NAME = "순방각";
 const RAW = "https://raw.githubusercontent.com/rjbcom4263-lgtm/tft-meta-data/main/docs/";
 
 let S = null, M = null, L = null;
