@@ -101,13 +101,16 @@ async function getJSON(name) {
   throw new Error(name + " 을 받지 못했어요");
 }
 
-async function load() {
+let loadedAt = 0;
+async function load(quiet) {
   try {
     const [s, m] = await Promise.all([getJSON("stats2.json"), getJSON("meta.json")]);
-    S = s; M = m.data;
+    S = s; M = m.data; loadedAt = Date.now();
+    augPool.cache = null;
     $("#sub").textContent = `패치 ${S.patch || "?"} · ${S.matches.toLocaleString()}판 · ${rel(S.updated)} 갱신`;
-    route();
+    route(quiet === true);
   } catch (e) {
+    if (quiet === true) return;      // 조용히 새로 받기가 실패하면 보던 화면을 그대로 둬요
     $("#view").innerHTML = `<div class="empty">자료를 받지 못했어요.<br><small>${esc(e.message)}</small><br><br><button class="btn" onclick="location.reload()">다시 시도</button></div>`;
   }
 }
@@ -273,9 +276,11 @@ function viewComp(id) {
   const realKeys = Object.keys(c.levels || {});
   let lv = ui.compLv && LV[ui.compLv] ? ui.compLv : (realKeys.includes("8") ? "8" : realKeys[realKeys.length - 1] || lvKeys[lvKeys.length - 1]);
   const head = `<div class="crow static"><div class="row">${tierBox(c.tier, "sm")}<div class="grow"><span class="name">${esc(c.name)}</span></div><div class="tbs">${traitRow(c)}</div></div>
-      <div class="row" style="gap:6px;margin:4px 0 0"><span class="tag">${esc(c.style || c.auto_style || "")}</span>${c.src === "auto" ? '<span class="tag">자동 발견</span>' : ""}<span class="grow"></span>
+      <div class="row ov-only" style="gap:6px;margin:4px 0 0"><span class="tag">${esc(c.style || c.auto_style || "")}</span><span class="mut cline">평균 <b>${c.avg.toFixed(2)}</b> · 순방 ${pct(c.top4)} · 픽 ${pct(c.pick)}</span><span class="grow"></span>
+      <button class="btn ghost sm" data-act="pin" data-id="${esc(c.id)}">${pinned() === c.id ? "고정 풀기" : "고정"}</button></div>
+      <div class="row ov-hide" style="gap:6px;margin:4px 0 0"><span class="tag">${esc(c.style || c.auto_style || "")}</span>${c.src === "auto" ? '<span class="tag">자동 발견</span>' : ""}<span class="grow"></span>
       <button class="btn ghost sm" data-act="pin" data-id="${esc(c.id)}">${pinned() === c.id ? "고정 풀기" : "이 덱 고정"}</button></div>
-      <div style="margin-top:8px">${statGrid(c, [["평균 레벨", c.lv]])}</div></div>`;
+      <div class="ov-hide" style="margin-top:8px">${statGrid(c, [["평균 레벨", c.lv]])}</div></div>`;
   const tabs = [["board", "배치"], ["units", "유닛·아이템"], ["opts", "옵션"], ["augs", "증강"], ["guide", "공략·흐름"]];
   let body = "";
   if (tab === "board") {
@@ -791,5 +796,9 @@ if (OVERLAY) {
 $("#back").addEventListener("click", () => (history.length > 1 ? history.back() : (location.hash = "#/comps")));
 $("#moreBtn").addEventListener("click", () => (location.hash = "#/more"));
 window.addEventListener("hashchange", () => { ui.compTab = "board"; ui.compLv = null; route(); });
+// 오래 켜 둔 화면은 다시 볼 때 30분이 지났으면 자료를 조용히 새로 받아요 (게임 중 떠 있는 창 포함)
+function refreshIfOld() { if (S && Date.now() - loadedAt > 30 * 60 * 1000) load(true); }
+window.refreshIfOld = refreshIfOld;
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshIfOld(); });
 if (!IN_APP && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 load();

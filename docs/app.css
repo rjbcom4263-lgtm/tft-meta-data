@@ -176,3 +176,25 @@ body.overlay .top .zoom button{width:28px;height:30px}
 .top .scanbtn{width:auto;font-size:13px;font-weight:700;padding:0 10px;height:30px;border-radius:15px;background:var(--acc);color:#fff}
 .scard.pinned{outline:2px solid var(--acc)}
 .recd{margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:13px}.recd a{color:inherit;text-decoration:none;display:inline-flex;align-items:center}
+.top .ttl small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov-only{display:none!important}
+.cline b{color:var(--txt,#e8eaf0)}
+/* 게임 중 떠 있는 창: 높이가 낮아서(가로 화면 약 380) 배치판이 바로 보이게 얇게 */
+body.overlay .ov-only{display:flex!important}
+body.overlay .ov-hide{display:none!important}
+body.overlay .top{padding:4px 6px}
+body.overlay .top .ttl small{display:none}
+body.overlay .top .ttl b{font-size:14px}
+body.overlay .top button{height:30px}
+body.overlay .tabs a{flex-direction:row;justify-content:center;gap:4px;padding:5px 0;font-size:11px}
+body.overlay .tabs a i{font-size:12px}
+body.overlay main{padding:6px 6px calc(40px + var(--safe-b))}
+body.overlay .crow.static{padding:6px 8px;margin-bottom:6px}
+body.overlay .ctabs{margin:2px 0 6px}
+body.overlay .ctabs button,body.overlay .lvtabs button{padding:3px 9px;font-size:12px}
+body.overlay .lvtabs{margin-bottom:2px}
+body.overlay .trow{padding:4px 2px}
+body.overlay .tchip{padding:2px 6px;font-size:12px}
+body.overlay .crow{padding:7px 8px 6px}
+body.overlay .crow .units{margin:5px 0 0}
+body.overlay .cline{font-size:12px;white-space:nowrap}

@@ -73,6 +73,9 @@ public class OverlayService extends Service {
     private boolean scanning;
     private final List<View> badges = new ArrayList<>();
     private final Runnable clearBadgesLater = this::clearBadges;
+    private boolean badgeDown;             // 딱지를 누르는 중이면 "바깥 누름"으로 지우지 않아요
+    private TextView busyView;             // "읽는 중…" 표시
+    private TextView tipView;              // 처음 몇 번 보여 주는 길게 누르기 안내
 
     @Override
     public IBinder onBind(Intent i) { return null; }
@@ -162,8 +165,8 @@ public class OverlayService extends Service {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         bp.gravity = Gravity.TOP | Gravity.START;
-        bp.x = prefs.getInt("bx", dp(6));
-        bp.y = prefs.getInt("by", dp(90));
+        bp.x = prefs.getInt("bx", dp(4));
+        bp.y = prefs.getInt("by", Math.round(screen().heightPixels * 0.58f));   // 왼쪽 위 아이템 칸을 피해서
         clampBubble();
         final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
         bubble.setOnTouchListener(new View.OnTouchListener() {
@@ -178,6 +181,7 @@ public class OverlayService extends Service {
             public boolean onTouch(View v, MotionEvent e) {
                 switch (e.getAction()) {
                     case MotionEvent.ACTION_DOWN:
+                        hideTip();
                         sx = e.getRawX(); sy = e.getRawY(); ox = bp.x; oy = bp.y; moved = false; longFired = false;
                         bubble.setAlpha(1f);
                         ui.postDelayed(longPress, 550);   // 길게 누르면 증강 읽기
@@ -221,6 +225,67 @@ public class OverlayService extends Service {
             }
         });
         wm.addView(bubble, bp);
+        ui.postDelayed(this::showTip, 800);
+    }
+
+    /** 처음 세 번은 버튼 옆에 "길게 누르면 증강 등급" 안내를 잠깐 보여 줘요. */
+    private void showTip() {
+        int n = prefs.getInt("tips", 0);
+        if (n >= 3 || bubble == null || bubble.getParent() == null) return;
+        prefs.edit().putInt("tips", n + 1).apply();
+        tipView = note("증강 고를 때 이 버튼을 길게 누르면\n카드 아래에 등급과 추천 덱이 떠요");
+        placeNear(tipView);
+        ui.postDelayed(this::hideTip, 7000);
+    }
+
+    private void hideTip() {
+        if (tipView != null) {
+            try { wm.removeView(tipView); } catch (Exception ignored) { }
+            tipView = null;
+        }
+    }
+
+    private TextView note(String text) {
+        TextView v = new TextView(this);
+        v.setText(text);
+        v.setTextColor(0xFFFFFFFF);
+        v.setTextSize(13);
+        v.setPadding(dp(10), dp(7), dp(10), dp(7));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xEE1A1D24);
+        bg.setCornerRadius(dp(10));
+        bg.setStroke(dp(1), 0xFF4F8CFF);
+        v.setBackground(bg);
+        return v;
+    }
+
+    /** 버튼 바로 옆(화면 안쪽)에 작은 안내 창을 띄워요. 눌러도 게임으로 그대로 전달돼요. */
+    private void placeNear(View v) {
+        DisplayMetrics m = screen();
+        v.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, type(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        boolean left = bp.x + bp.width / 2 < m.widthPixels / 2;
+        lp.x = left ? bp.x + bp.width + dp(6) : bp.x - v.getMeasuredWidth() - dp(6);
+        lp.y = clamp(bp.y + bp.height / 2 - v.getMeasuredHeight() / 2, 0, m.heightPixels - v.getMeasuredHeight());
+        wm.addView(v, lp);
+    }
+
+    private void showBusy() {
+        hideBusy();
+        busyView = note("증강 읽는 중…");
+        placeNear(busyView);
+    }
+
+    private void hideBusy() {
+        if (busyView != null) {
+            try { wm.removeView(busyView); } catch (Exception ignored) { }
+            busyView = null;
+        }
     }
 
     private void clampBubble() {
@@ -342,6 +407,12 @@ public class OverlayService extends Service {
     private void capture() {
         reader.capture(new ScreenReader.Done() {
             @Override
+            public void captured() {
+                showBubble();
+                showBusy();                // 다 찍은 뒤에 띄워야 글자 읽기에 섞이지 않아요
+            }
+
+            @Override
             public void ok(JSONObject payload) {
                 scanning = false;
                 showBubble();
@@ -352,6 +423,7 @@ public class OverlayService extends Service {
             @Override
             public void fail(String why) {
                 scanning = false;
+                hideBusy();
                 showBubble();
                 toast(why);
             }
@@ -364,9 +436,10 @@ public class OverlayService extends Service {
         web.evaluateJavascript("(window.augMatch && augMatch(" + payload + ")) || null", v -> {
             if (v == null || "null".equals(v)) {
                 if (tries < 20) ui.postDelayed(() -> match(payload, tries + 1), 400);
-                else toast("공략 자료를 아직 받지 못했어요");
+                else { hideBusy(); toast("공략 자료를 아직 받지 못했어요"); }
                 return;
             }
+            hideBusy();
             try {
                 JSONArray arr = new JSONArray(v);
                 if (arr.length() == 0) {
@@ -476,7 +549,7 @@ public class OverlayService extends Service {
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, type(),
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                     PixelFormat.TRANSLUCENT);
             if (Build.VERSION.SDK_INT >= 28)
                 lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -485,6 +558,17 @@ public class OverlayService extends Service {
             int right = cx + reroll;                          // 리롤 버튼 오른쪽 가장자리 조금 바깥
             lp.x = right + bw <= m.widthPixels ? right : cx - reroll - bw;   // 자리가 없으면 왼쪽에
             lp.y = clamp(rerollY - bh / 2, 0, H - bh);
+            // 딱지 바깥(증강 카드 등)을 누르면 딱지가 바로 사라져요
+            row.setOnTouchListener((v, e) -> {
+                if (e.getAction() == MotionEvent.ACTION_OUTSIDE) {
+                    ui.postDelayed(() -> { if (!badgeDown) clearBadges(); }, 120);
+                } else if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                    badgeDown = true;
+                } else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                    ui.postDelayed(() -> badgeDown = false, 200);
+                }
+                return false;
+            });
             row.setOnClickListener(v -> {
                 clearBadges();
                 showPanel();
@@ -493,7 +577,7 @@ public class OverlayService extends Service {
             wm.addView(row, lp);
             badges.add(row);
         }
-        ui.postDelayed(clearBadgesLater, 20000);
+        ui.postDelayed(clearBadgesLater, 30000);
     }
 
     private TextView small(String text, int color, int maxW) {
@@ -605,6 +689,8 @@ public class OverlayService extends Service {
         if (panel.getParent() == null) wm.addView(panel, pp); else wm.updateViewLayout(panel, pp);
         bubble.setVisibility(View.GONE);
         open = true;
+        hideTip();
+        web.evaluateJavascript("window.refreshIfOld && refreshIfOld()", null);   // 30분 지났으면 자료 새로 받기
     }
 
     private void hidePanel() {
@@ -629,6 +715,8 @@ public class OverlayService extends Service {
         running = false;
         hideTrash();
         clearBadges();
+        hideBusy();
+        hideTip();
         if (reader != null) reader.release();
         try { if (panel != null && panel.getParent() != null) wm.removeView(panel); } catch (Exception ignored) { }
         try { if (bubble != null) wm.removeView(bubble); } catch (Exception ignored) { }

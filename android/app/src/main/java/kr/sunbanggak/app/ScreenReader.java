@@ -37,6 +37,9 @@ final class ScreenReader {
     interface Done {
         void ok(JSONObject payload);
         void fail(String why);
+
+        /** 화면을 다 찍었을 때 (이제부터 글자를 읽어요) */
+        default void captured() { }
     }
 
     private final Context ctx;
@@ -141,6 +144,7 @@ final class ScreenReader {
             }
             main.post(() -> {
                 if (vd != null) vd.setSurface(null);       // 다 찍었으니 바로 끊어요
+                done.captured();
                 read(bmp, done);
             });
         }, tries == 0 ? 350 : 150);
