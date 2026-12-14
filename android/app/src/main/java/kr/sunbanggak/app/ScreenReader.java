@@ -129,7 +129,7 @@ final class ScreenReader {
             Image img = latest;
             latest = null;
             if (img == null) {
-                if (tries < 12) { grab(done, tries + 1); return; }
+                if (tries < 25) { grab(done, tries + 1); return; }
                 finish(done, null, "화면을 받지 못했어요");
                 return;
             }
@@ -147,7 +147,7 @@ final class ScreenReader {
                 done.captured();
                 read(bmp, done);
             });
-        }, tries == 0 ? 350 : 150);
+        }, tries == 0 ? 120 : 80);
     }
 
     private Bitmap toBitmap(Image img) {
@@ -165,24 +165,47 @@ final class ScreenReader {
         return b;
     }
 
-    private void read(Bitmap bmp, Done done) {
-        final int bw = bmp.getWidth(), bh = bmp.getHeight();
-        rec.process(InputImage.fromBitmap(bmp, 0))
+    /** 증강 카드가 있는 가운데 띠만 잘라서, 너무 크면 줄여서 읽어요 (전체 화면보다 훨씬 빨라요). */
+    private void read(Bitmap full, Done done) {
+        final int fw = full.getWidth(), fh = full.getHeight();
+        final int left = (int) (fw * 0.04f), top = (int) (fh * 0.12f);
+        final int cw = fw - 2 * left, ch = (int) (fh * 0.88f) - top;
+        float sc = Math.min(1f, 1600f / Math.max(cw, 1));
+        Bitmap bmp;
+        try {
+            Bitmap crop = Bitmap.createBitmap(full, left, top, cw, ch);
+            if (sc < 0.99f) {
+                bmp = Bitmap.createScaledBitmap(crop, Math.round(cw * sc), Math.round(ch * sc), true);
+                if (bmp != crop) crop.recycle();
+            } else {
+                bmp = crop;
+            }
+            if (bmp != full) full.recycle();
+        } catch (Exception e) {
+            bmp = full;
+            sc = 1f;
+        }
+        final Bitmap img = bmp;
+        final boolean cropped = img != full;
+        final float k = cropped ? sc : 1f;
+        final int ox = cropped ? left : 0, oy = cropped ? top : 0;
+        rec.process(InputImage.fromBitmap(img, 0))
                 .addOnSuccessListener(text -> {
-                    bmp.recycle();
+                    img.recycle();
                     try {
-                        finish(done, payload(text, bw, bh), null);
+                        finish(done, payload(text, fw, fh, ox, oy, k), null);
                     } catch (Exception e) {
                         finish(done, null, "글자를 읽지 못했어요");
                     }
                 })
                 .addOnFailureListener(e -> {
-                    bmp.recycle();
+                    img.recycle();
                     finish(done, null, "글자를 읽지 못했어요");
                 });
     }
 
-    private JSONObject payload(Text text, int bw, int bh) throws Exception {
+    /** 글자 위치는 잘라 낸 그림 기준이라, 원래 화면 좌표로 되돌려서 넘겨요. */
+    private JSONObject payload(Text text, int bw, int bh, int ox, int oy, float k) throws Exception {
         List<Text.Line> lines = new ArrayList<>();
         for (Text.TextBlock b : text.getTextBlocks()) lines.addAll(b.getLines());
         lines.sort((a, b) -> {
@@ -194,8 +217,9 @@ final class ScreenReader {
         for (Text.Line l : lines) {
             Rect r = l.getBoundingBox();
             if (r == null) continue;
-            arr.put(new JSONObject().put("t", l.getText()).put("x", r.left).put("y", r.top)
-                    .put("w", r.width()).put("h", r.height()));
+            arr.put(new JSONObject().put("t", l.getText())
+                    .put("x", ox + Math.round(r.left / k)).put("y", oy + Math.round(r.top / k))
+                    .put("w", Math.round(r.width() / k)).put("h", Math.round(r.height() / k)));
         }
         return new JSONObject().put("w", bw).put("h", bh).put("lines", arr);
     }
