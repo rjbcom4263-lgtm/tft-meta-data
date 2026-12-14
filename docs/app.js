@@ -309,7 +309,7 @@ function viewComp(id) {
   }
   const core = c.units.filter((u) => u.f >= 0.5).map((u) => u.u).slice(0, 10);
   return `${head}<div class="ctabs">${tabs.map(([k, l]) => `<button class="${k === tab ? "on" : ""}" data-ctab="${k}">${l}</button>`).join("")}</div>${body}
-    <div class="actions"><button class="btn ghost" data-act="share">공유</button><a class="btn ghost" href="#/build/${core.map(enc).join(",")}">덱 짜기에서 열기</a></div>`;
+    <div class="actions"><button class="btn ghost" data-act="share">링크 공유</button><a class="btn ghost" href="#/build/${core.map(enc).join(",")}">덱 짜기에서 열기</a></div>`;
 }
 
 function augTier(name) {
@@ -457,7 +457,7 @@ function viewBuild(arg) {
   const grid = pool.map((u) => `<span data-toggle="${esc(u)}">${unitIcon(u, {label: nm(u), sel: set.has(u)})}</span>`).join("");
   const slots = board.map((u) => `<span data-del="${esc(u)}">${unitIcon(u)}</span>`).join("") || '<span class="mut" style="padding:12px">아래에서 챔피언을 눌러 넣어요. 넣은 챔피언을 누르면 빠져요.</span>';
   return `<div class="row" style="margin-bottom:8px"><div class="grow"><b>${board.length}명</b> <span class="mut">· ${board.length}레벨에 맞는 인원</span></div>
-      <button class="btn ghost" data-act="share">공유</button><button class="btn ghost" data-act="clear">비우기</button></div>
+      <button class="btn ghost" data-act="share">링크 공유</button><button class="btn ghost" data-act="clear">비우기</button></div>
     <div class="slots">${slots}</div>
     <div style="margin:10px 0">${traits || ""}</div>
     ${matches ? `<h2>비슷한 덱</h2>${matches}` : ""}

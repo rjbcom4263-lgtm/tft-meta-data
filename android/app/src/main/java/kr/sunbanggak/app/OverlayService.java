@@ -159,8 +159,8 @@ public class OverlayService extends Service {
     private void addBubble() {
         bubble = new ImageView(this);
         bubble.setImageResource(R.drawable.ic_bubble);
-        bubble.setAlpha(0.92f);
-        int size = dp(50);
+        bubble.setAlpha(IDLE);
+        int size = dp(44);
         bp = new WindowManager.LayoutParams(size, size, type(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
@@ -183,6 +183,8 @@ public class OverlayService extends Service {
                     case MotionEvent.ACTION_DOWN:
                         hideTip();
                         sx = e.getRawX(); sy = e.getRawY(); ox = bp.x; oy = bp.y; moved = false; longFired = false;
+                        ui.removeCallbacks(fade);
+                        bubble.animate().cancel();
                         bubble.setAlpha(1f);
                         ui.postDelayed(longPress, 550);   // 길게 누르면 증강 읽기
                         return true;
@@ -204,7 +206,7 @@ public class OverlayService extends Service {
                     }
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
-                        bubble.setAlpha(0.92f);
+                        ui.postDelayed(fade, 2500);
                         ui.removeCallbacks(longPress);
                         if (longFired) return true;
                         if (!moved) {
@@ -217,7 +219,7 @@ public class OverlayService extends Service {
                         if (drop) {
                             stopSelf();        // × 칸에 놓으면 꺼져요
                         } else {
-                            snapToEdge();
+                            keepHere();        // 놓은 자리에 그대로 둬요 (가장자리로 끌어당기지 않음)
                         }
                         return true;
                 }
@@ -292,6 +294,16 @@ public class OverlayService extends Service {
         DisplayMetrics m = screen();
         bp.x = Math.max(0, Math.min(bp.x, m.widthPixels - bp.width));
         bp.y = Math.max(0, Math.min(bp.y, m.heightPixels - bp.height));
+    }
+
+    /** 가만히 있으면 반투명해져서 게임 화면이 비쳐 보여요. */
+    private static final float IDLE = 0.55f;
+    private final Runnable fade = () -> { if (bubble != null) bubble.animate().alpha(IDLE).setDuration(300).start(); };
+
+    private void keepHere() {
+        clampBubble();
+        wm.updateViewLayout(bubble, bp);
+        prefs.edit().putInt("bx", bp.x).putInt("by", bp.y).apply();
     }
 
     private void snapToEdge() {
