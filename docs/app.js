@@ -106,6 +106,7 @@ async function load(quiet) {
   try {
     const [s, m] = await Promise.all([getJSON("stats2.json"), getJSON("meta.json")]);
     S = s; M = m.data; loadedAt = Date.now();
+    if (S.aug_tiers && S.aug_tiers.length) M.AUG = S.aug_tiers;   // MetaTFT 증강 등급표(매일 갱신)가 있으면 그걸 써요
     augPool.cache = null;
     $("#sub").textContent = `패치 ${S.patch || "?"} · ${S.matches.toLocaleString()}판 · ${rel(S.updated)} 갱신`;
     route(quiet === true);
@@ -536,17 +537,33 @@ async function viewLadder() {
 function viewAugs() {
   setTitle("증강 등급");
   const q = (ui.augs.q || "").trim();
+  const ft = ui.augs.t || "all";
   const p = S.comps.find((c) => c.id === pinned());
   const pinAugs = new Set(p ? (p.augs || []).map((a) => a[0]) : []);
-  const list = (M.AUG || []).filter((a) => !q || a[2].includes(q) || chosung(a[2]).includes(q));
-  const groups = {};
-  for (const a of list) (groups[a[0]] = groups[a[0]] || []).push(a);
-  const tiers = Object.keys(groups).map((t) => `<h3>${tierBox(t, "xs")} ${groups[t].length}개</h3>
-    <div class="sec">${groups[t].map((a) => `<div class="kv" style="display:block"><div>${esc(a[2])}${pinAugs.has(a[2]) ? '<span class="tag pin">고정 덱 추천</span>' : ""}</div><div class="mut">${esc(a[3])}</div></div>`).join("")}</div>`).join("");
-  const note = S.aug_ok ? "" : `<div class="note">등급은 공략 자료의 전문가 등급이에요. 라이엇 공식 자료에는 어떤 증강을 골랐는지가 없어서 승률 통계는 없어요.</div>`;
+  if (AUGALL === null && !augMatch.loading) {     // 증강 그림은 전체 증강 목록(augments.json)에 있어요
+    augMatch.loading = getJSON("augments.json").then((j) => { AUGALL = j; }, () => { AUGALL = false; })
+      .then(() => { augPool.cache = null; if (location.hash.startsWith("#/augs")) render(viewAugs(), true); });
+  }
+  const pic = new Map(((AUGALL && AUGALL.a) || []).map((x) => [x[0], x[2]]));
+  const all = (M.AUG || []).filter((a) => !q || a[2].includes(q) || chosung(a[2]).includes(q));
+  const cnt = {};
+  for (const a of all) cnt[a[0]] = (cnt[a[0]] || 0) + 1;
+  const tiers = ["S", "A", "B", "C", "D"].filter((t) => cnt[t]);
+  const list = all.filter((a) => ft === "all" || a[0] === ft);
+  const row = (a) => {
+    const src = pic.get(a[2]);
+    return `<div class="arow" data-aexp="1">${src ? `<img class="aimg" src="${esc(src)}" alt="" loading="lazy">` : '<span class="aimg"></span>'}
+      ${tierBox(a[0], "sm")}<div class="grow"><div class="an">${esc(a[2])}${pinAugs.has(a[2]) ? '<span class="tag pin">고정 덱 추천</span>' : ""}</div><div class="ad">${esc(a[3])}</div></div></div>`;
+  };
+  const body = ft === "all"
+    ? tiers.map((t) => `<div class="ahead">${tierBox(t, "xs")}${cnt[t]}개</div><div class="sec alist">${list.filter((a) => a[0] === t).map(row).join("")}</div>`).join("")
+    : `<div class="sec alist">${list.map(row).join("")}</div>`;
+  const src = S.aug_src === "metatft" ? "MetaTFT 전문가 등급표 (매일 자동 갱신)" : "공략 자료 전문가 등급";
   return `<input class="search" data-q="augs" placeholder="증강 이름 또는 초성 (예: ㄱㅅㄷ ㅍㅂ)" value="${esc(ui.augs.q || "")}">
-    ${p ? `<div class="mut" style="margin-bottom:6px">고정한 덱: <b>${esc(p.name)}</b> — 이 덱 추천 증강에 표시가 붙어요</div>` : ""}
-    ${tiers || '<div class="empty">찾는 증강이 없어요</div>'}${note}`;
+    <div class="bar">${chips([["all", `전체 ${all.length}`], ...tiers.map((t) => [t, `${t} ${cnt[t]}`])], ft, "atier")}</div>
+    ${p ? `<div class="mut" style="margin:0 2px 6px">고정한 덱 <b>${esc(p.name)}</b>의 추천 증강에 표시가 붙어요</div>` : ""}
+    ${list.length ? body : '<div class="empty">찾는 증강이 없어요</div>'}
+    <div class="mut" style="text-align:center;padding:8px">${src} · 줄을 누르면 설명을 모두 보여 줘요.<br>라이엇 공식 자료에는 고른 증강이 없어서 승률 통계는 없어요.</div>`;
 }
 
 // ---------- 증강 고르기 도우미 ----------
@@ -758,13 +775,16 @@ async function route(keep) {
 
 // ---------- 누르기 ----------
 document.addEventListener("click", (e) => {
-  const el = e.target.closest("[data-lv],[data-ctab],[data-href],[data-tier],[data-cost],[data-kind],[data-uq],[data-toggle],[data-del],[data-add],[data-act]");
+  const ax = e.target.closest("[data-aexp]");
+  if (ax) { ax.classList.toggle("open"); return; }
+  const el = e.target.closest("[data-atier],[data-lv],[data-ctab],[data-href],[data-tier],[data-cost],[data-kind],[data-uq],[data-toggle],[data-del],[data-add],[data-act]");
   if (!el) return;
   const d = el.dataset;
   if (d.lv) { ui.compLv = d.lv; route(true); return; }
   if (d.ctab) { ui.compTab = d.ctab; route(true); return; }
   if (d.act === "pin") { localStorage.setItem("pin", pinned() === d.id ? "" : d.id); route(true); return; }
   if (d.href) { location.hash = d.href; return; }
+  if (d.atier !== undefined) { ui.augs.t = d.atier; render(viewAugs(), true); return; }
   if (d.tier !== undefined) { ui.comps.tier = d.tier; render(viewComps(), true); return; }
   if (d.cost !== undefined) { ui.units.cost = +d.cost; render(viewUnits(), true); return; }
   if (d.kind !== undefined) { ui.items.kind = d.kind; render(viewItems(), true); return; }
