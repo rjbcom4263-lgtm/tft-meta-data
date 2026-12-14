@@ -64,7 +64,7 @@ function unitIcon(u, o = {}) {
 function statGrid(r, extra = []) {
   const cells = [["평균 등수", avg(r.avg) + delta(r.d, "avg")], ["순방률", pct(r.top4)], ["1등률", pct(r.win)],
                  ["픽률", pct(r.pick) + delta(r.d, "pick")], ...extra];
-  return `<div class="stats">${cells.map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("")}</div>`;
+  return `<div class="stats${cells.length === 5 ? " s5" : ""}">${cells.map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("")}</div>`;
 }
 
 function chips(list, cur, attr) {
@@ -193,11 +193,74 @@ function hexBoard(row) {
     for (let c = 0; c < 7; c++) {
       const x = cells[`${r},${c}`];
       h += x ? `<a class="hex k${cost(x[0])}" href="#/unit/${enc(x[0])}">${x[1] > 1 ? `<span class="st">${"★".repeat(x[1])}</span>` : ""}<span class="hn">${esc(nm(x[0]).replace(/\s*\(.*\)/, "").slice(0, 4))}</span>${imgTag(x[0], "")}${x[2].length ? `<span class="hi">${x[2].slice(0, 3).map((i) => `<i>${imgTag(i, "") || esc(itemChar(i))}</i>`).join("")}</span>` : ""}</a>`
-                : `<span class="hex empty"></span>`;
+                : `<span class="hex hx0"></span>`;
     }
     h += "</div>";
   }
   return `<div class="hboard">${h}</div>`;
+}
+
+// 레벨 보드에서 켜지는 시너지: 아이콘 + 이름 + 유닛 수
+function traitStrip(row) {
+  return activeTraits(row.map((x) => x[0])).filter((t) => t.lv > 0 || t.t.startsWith("uq:")).map((t) => {
+    const cls = t.t.startsWith("uq:") ? "l3" : t.lv >= t.max ? "l3" : t.lv >= 2 ? "l2" : "l1";
+    return `<a class="tchip ${cls}" href="#/trait/${enc(t.t)}">${imgTag(t.t, "")}<span>${esc(nm(t.t))}</span><b>${t.n}</b></a>`;
+  }).join("");
+}
+
+// 레벨 보드의 아이템: 필요한 재료 개수 + 완성 아이템과 조합식
+function itemPanel(row) {
+  const full = [];
+  for (const x of row) for (const i of x[2] || []) full.push(i);
+  if (!full.length) return "";
+  const comp = {};
+  for (const i of full) {
+    const r = M.I && M.I[baseItem(i)] ? M.I[baseItem(i)][1].split(" ") : [];
+    for (const c of r) comp[c] = (comp[c] || 0) + 1;
+  }
+  const comps = Object.entries(comp).sort((a, b) => b[1] - a[1]).map(([c, n]) => `<span title="${esc((M.C && M.C[c]) || c)}">${imgTag(c, "") || esc(((M.CS && M.CS[c]) || c).slice(0, 1))}<b>${n}</b></span>`).join("");
+  const seen = new Set();
+  const grid = full.filter((i) => !seen.has(i) && seen.add(i)).map((i) => {
+    const r = M.I && M.I[baseItem(i)] ? M.I[baseItem(i)][1].split(" ") : [];
+    const rec = r.map((c) => `<span class="ii">${imgTag(c, "") || esc(((M.CS && M.CS[c]) || c).slice(0, 1))}</span>`).join("+");
+    return `<div><span class="ii">${imgTag(i, "")}</span><span class="in">${esc(nm(i))}</span><span class="rc">${rec}</span></div>`;
+  }).join("");
+  return `<h3>이 레벨 아이템</h3>${comps ? `<div class="comps">${comps}</div>` : ""}<div class="igrid">${grid}</div>`;
+}
+
+// 1~10레벨 모두: 기록이 있는 레벨은 그대로, 없는 레벨은 그 덱 유닛으로 추정해요.
+function allLevels(c) {
+  const real = c.levels || {};
+  const freq = {};
+  for (const u of c.units) freq[u.u] = u.f;
+  const canBuy = (L, u) => {
+    const odds = (M.ODDS && M.ODDS[String(Math.min(L, 10))]) || [100, 100, 100, 100, 100];
+    const k = cost(u);
+    return k >= 1 && k <= 5 && odds[k - 1] > 0;
+  };
+  const out = {};
+  const have = Object.keys(real).map(Number).sort((a, b) => a - b);
+  for (let L = 1; L <= 10; L++) {
+    if (real[L]) { out[L] = {row: real[L], est: false}; continue; }
+    const up = have.find((x) => x > L), down = [...have].reverse().find((x) => x < L);
+    let row;
+    if (up) {
+      // 위 레벨 보드에서 그 레벨에 살 수 있고 자주 쓰는 유닛부터 L명
+      row = real[up].filter((x) => canBuy(L, x[0])).sort((a, b) => (freq[b[0]] || 0) - (freq[a[0]] || 0) || cost(a[0]) - cost(b[0]));
+      if (row.length < L) {
+        const more = c.units.filter((u) => canBuy(L, u.u) && !row.some((x) => x[0] === u.u)).map((u) => [u.u, 1, []]);
+        row = row.concat(more);
+      }
+      row = row.slice(0, L).map((x) => [x[0], L <= 3 ? 1 : Math.min(x[1], 2), L >= 5 ? x[2] : []]);
+    } else if (down) {
+      row = real[down].slice();
+      for (const u of c.units) if (row.length < L && !row.some((x) => x[0] === u.u)) row.push([u.u, 1, []]);
+    } else {
+      row = c.units.filter((u) => canBuy(L, u.u)).slice(0, L).map((u) => [u.u, 1, []]);
+    }
+    if (row.length) out[L] = {row, est: true};
+  }
+  return out;
 }
 
 function viewComp(id) {
@@ -205,8 +268,10 @@ function viewComp(id) {
   if (!c) return `<div class="empty">이 덱을 찾지 못했어요</div>`;
   setTitle(c.name);
   const tab = ui.compTab || "board";
-  const lvKeys = Object.keys(c.levels || {});
-  let lv = ui.compLv && c.levels[ui.compLv] ? ui.compLv : (lvKeys.includes("8") ? "8" : lvKeys[lvKeys.length - 1]);
+  const LV = allLevels(c);
+  const lvKeys = Object.keys(LV);
+  const realKeys = Object.keys(c.levels || {});
+  let lv = ui.compLv && LV[ui.compLv] ? ui.compLv : (realKeys.includes("8") ? "8" : realKeys[realKeys.length - 1] || lvKeys[lvKeys.length - 1]);
   const head = `<div class="crow static"><div class="row">${tierBox(c.tier, "sm")}<div class="grow"><span class="name">${esc(c.name)}</span></div><div class="tbs">${traitRow(c)}</div></div>
       <div class="row" style="gap:6px;margin:4px 0 0"><span class="tag">${esc(c.style || c.auto_style || "")}</span>${c.src === "auto" ? '<span class="tag">자동 발견</span>' : ""}<span class="grow"></span>
       <button class="btn ghost sm" data-act="pin" data-id="${esc(c.id)}">${pinned() === c.id ? "고정 풀기" : "이 덱 고정"}</button></div>
@@ -215,9 +280,12 @@ function viewComp(id) {
   let body = "";
   if (tab === "board") {
     const lvd = Object.entries(c.lvd || {}).map(([k, v]) => `<div class="lvd"><span>${k}레벨</span><div class="pbar"><i style="width:${(v * 100).toFixed(0)}%"></i></div><span>${pct(v)}</span></div>`).join("");
-    body = lvKeys.length ? `<div class="lvtabs">${lvKeys.map((k) => `<button class="${k === lv ? "on" : ""}" data-lv="${k}">Lv.${k}</button>`).join("")}</div>
-      ${hexBoard(c.levels[lv])}
-      <div class="mut" style="margin:6px 2px">이 레벨에서 상위권이 가장 많이 쓴 유닛·별·아이템이에요. 자리는 아이템을 보고 자동으로 놓은 참고용이에요.</div>
+    const cur = LV[lv];
+    body = lvKeys.length ? `<div class="lvtabs">${lvKeys.map((k) => `<button class="${k === String(lv) ? "on" : ""}${LV[k].est ? " est" : ""}" data-lv="${k}">Lv.${k}</button>`).join("")}</div>
+      <div class="trow">${traitStrip(cur.row)}</div>
+      ${hexBoard(cur.row)}
+      <div class="mut" style="margin:6px 2px">${cur.est ? "<b class=\"w\">추정</b> 이 레벨은 게임 기록이 없어서, 이 덱 유닛 중 이 레벨 상점에 나오는 코스트로 구성을 추정했어요." : "이 레벨에서 상위권이 가장 많이 쓴 유닛·별·아이템이에요."} 자리는 아이템을 보고 자동으로 놓은 참고용이에요.</div>
+      ${itemPanel(cur.row)}
       <h3>마지막 레벨 분포</h3><div class="sec">${lvd}</div>` : `<div class="empty">판수가 적어 레벨별 구성을 아직 못 만들었어요</div>`;
   } else if (tab === "units") {
     body = `<div class="sec"><table class="t"><tr><th>유닛 · 자주 든 아이템</th><th>등장</th><th>3성</th></tr>${c.units.map((u) => `<tr class="link" data-href="#/unit/${enc(u.u)}"><td><div class="row">${unitIcon(u.u, {star: u.s3 >= 0.5 ? 3 : 0})}<div><div>${esc(nm(u.u))}</div><div class="mut">${u.i.map((x) => itemIcon(x[0]) + esc(nm(x[0]))).join(" ")}</div></div></div></td><td>${pct(u.f)}</td><td>${pct(u.s3)}</td></tr>`).join("")}</table></div>
@@ -236,7 +304,7 @@ function viewComp(id) {
   }
   const core = c.units.filter((u) => u.f >= 0.5).map((u) => u.u).slice(0, 10);
   return `${head}<div class="ctabs">${tabs.map(([k, l]) => `<button class="${k === tab ? "on" : ""}" data-ctab="${k}">${l}</button>`).join("")}</div>${body}
-    <div style="margin:16px 0"><a class="btn ghost" href="#/build/${core.map(enc).join(",")}">덱 짜기에서 열기</a></div>`;
+    <div class="actions"><button class="btn ghost" data-act="share">공유</button><a class="btn ghost" href="#/build/${core.map(enc).join(",")}">덱 짜기에서 열기</a></div>`;
 }
 
 function augTier(name) {
@@ -476,6 +544,8 @@ async function route(keep) {
                  more: viewMore, ladder: viewLadder, augs: viewAugs, info: viewInfo};
   const fn = views[page] || viewComps;
   render(await fn(arg), keep === true);
+  const on = document.querySelector(".lvtabs .on");
+  if (on) on.scrollIntoView({inline: "center", block: "nearest"});
 }
 
 // ---------- 누르기 ----------

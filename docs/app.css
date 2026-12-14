@@ -80,7 +80,7 @@ h3{font-size:14px;margin:14px 0 6px;color:var(--mut);font-weight:600}
 .sheet>div{background:var(--card);width:100%;border-radius:16px 16px 0 0;padding:8px 8px calc(12px + var(--safe-b))}
 .sheet a{display:block;padding:14px 12px;border-radius:10px;font-size:15px}
 .sheet a:active{background:var(--card2)}
-@media (min-width:600px){.stats{grid-template-columns:repeat(5,1fr)}}
+
 
 /* 그림: 글자 아이콘 위에 덮어요. 그림이 없거나 안 열리면 글자가 보여요. */
 .u .p{position:relative}
@@ -127,8 +127,8 @@ h3{font-size:14px;margin:14px 0 6px;color:var(--mut);font-weight:600}
 .hrow{display:flex;gap:var(--g);margin-bottom:calc(var(--w) * -0.27 + var(--g));transform:translateX(calc((var(--w) + var(--g)) / -4))}
 .hrow.odd{transform:translateX(calc((var(--w) + var(--g)) / 4))}
 .hex{position:relative;flex:none;width:var(--w);height:calc(var(--w) * 1.155);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);background:var(--card2);display:grid;place-items:center;overflow:hidden}
-.hex.empty{background:#232833}
-.hex:not(.empty){background:var(--c1)}
+.hex.hx0{background:#232833}
+.hex:not(.hx0){background:var(--c1)}
 .hex.k2:not(.empty){background:var(--c2)}.hex.k3{background:var(--c3)}.hex.k4{background:var(--c4)}.hex.k5{background:var(--c5)}.hex.k7{background:var(--c7)}
 .hex img{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);object-fit:cover;object-position:70% 20%;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
 .hex .hn{position:relative;z-index:2;font-size:10px;font-weight:800;text-shadow:0 0 3px #000,0 0 3px #000}
@@ -144,3 +144,29 @@ body.overlay .top .ttl b{font-size:15px}
 body.overlay main{padding:8px 8px calc(64px + var(--safe-b))}
 body.overlay .tabs a{padding:5px 0 4px}
 body.overlay .stats b{font-size:12.5px}
+
+.stats.s5{grid-template-columns:repeat(5,1fr)}
+.stats.s5 b{font-size:13.5px}
+/* 시너지 줄: 아이콘 + 이름 + 개수 */
+.trow{display:flex;gap:6px;overflow-x:auto;padding:8px 2px;scrollbar-width:none}
+.trow::-webkit-scrollbar{display:none}
+.tchip{flex:none;display:inline-flex;align-items:center;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:13px;white-space:nowrap}
+.tchip img{width:18px;height:18px;object-fit:contain;filter:brightness(1.6)}
+.tchip b{font-size:13px}
+.tchip.l3{border-color:var(--c5)}.tchip.l2{border-color:#aab3c0}.tchip.l1{border-color:#a0613a}.tchip.l4{border-color:#c9a0ff}
+/* 아이템: 재료 개수 줄 + 완성 아이템 2줄 격자 */
+.comps{display:flex;gap:8px;flex-wrap:wrap;padding:10px;background:var(--card);border:1px solid var(--line);border-radius:12px 12px 0 0;border-bottom:0}
+.comps span{position:relative;width:30px;height:30px;border-radius:50%;overflow:hidden;background:var(--card2);display:grid;place-items:center;font-size:11px}
+.comps span img{width:100%;height:100%;object-fit:cover}
+.comps span b{position:absolute;right:-2px;bottom:-3px;font-size:12px;background:rgba(0,0,0,.75);border-radius:6px;padding:0 3px}
+.igrid{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:0 0 12px 12px;overflow:hidden;margin-bottom:10px}
+.igrid>div{display:flex;align-items:center;gap:6px;padding:8px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);background:var(--card);font-size:13px;min-width:0}
+.igrid>div:nth-child(2n){border-right:0}
+.igrid .in{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.igrid .ii{margin-right:0;width:26px;height:26px}
+.igrid .rc{display:flex;align-items:center;gap:1px;color:var(--mut);font-size:11px}
+.igrid .rc .ii{width:18px;height:18px;border-radius:50%}
+.actions{display:flex;gap:8px;margin:14px 0}
+.actions .btn{flex:1;text-align:center}
+.lvtabs button.est{border-style:dashed}
+.lvtabs button.est.on{border-style:solid}
