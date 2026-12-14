@@ -244,7 +244,11 @@ def compact(m):
         units = [[u.get("character_id", ""), u.get("tier", 1), list(u.get("itemNames") or [])] for u in p.get("units", [])]
         traits = [[t.get("name", ""), t.get("num_units", 0), t.get("style", 0), t.get("tier_current", 0)]
                   for t in p.get("traits", []) if t.get("tier_current", 0) > 0]
-        ps.append([p.get("placement", 8), p.get("level", 0), units, traits])
+        row = [p.get("placement", 8), p.get("level", 0), units, traits]
+        augs = p.get("augments") or []
+        if augs:
+            row.append([str(a) for a in augs])
+        ps.append(row)
     return {"id": m.get("metadata", {}).get("match_id", ""), "t": i.get("game_datetime", 0),
             "gv": game_ver(i.get("game_version")), "set": i.get("tft_set_number", 0),
             "q": i.get("queue_id", 0), "p": ps}
@@ -279,6 +283,12 @@ def collect_matches(players, store):
             if err.code in (401, 403):
                 raise
             continue
+        if got == 0:
+            # 확인용: 게임 기록에 증강 칸과 게임 버전이 어떻게 오는지 한 번만 남겨요.
+            i = m.get("info", {})
+            p0 = (i.get("participants") or [{}])[0]
+            log(f"  [확인] game_version={i.get('game_version')!r} 참가자 칸={sorted(p0.keys())}")
+            log(f"  [확인] 증강 {'있음' if p0.get('augments') else '없음'}: {p0.get('augments')!r}")
         c = compact(m)
         if c["q"] == RANKED and c["p"]:
             store.append(c)
@@ -341,7 +351,7 @@ def aggregate(store, umap, comps):
     combo_units = defaultdict(Counter)
     unit_items = defaultdict(lambda: defaultdict(Acc))
     for m in store:
-        for pl, _lv, us, trs in m["p"]:
+        for pl, _lv, us, trs, *_ in m["p"]:
             boards += 1
             keys = {k for k in (unit_key(umap, u[0]) for u in us) if k}
             comp[assign_comp(keys, comps)].add(pl)
@@ -398,6 +408,26 @@ def fresh_enough(hours=5.5):
         return False
 
 
+def write_insights(meta, store, comps, updated=None):
+    """앱용 확장 통계(docs/stats2.json)와 흐름 기록(docs/history.json). 실패해도 기존 통계는 그대로 올려요."""
+    try:
+        import insights
+        updated = updated or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        hist_path = os.path.join(DOCS, "history.json")
+        history = read_json(hist_path, [])
+        umap = load_meta()[1]
+        st2, history = insights.build(store, meta, lambda c: unit_key(umap, c), assign_comp, comps,
+                                      history, updated)
+        write_json(os.path.join(DOCS, "stats2.json"), st2)
+        write_json(hist_path, history)
+        log(f"  앱 통계: 덱 {len(st2['comps'])}개, 시너지 {len(st2['traits'])}개, 증강 {len(st2['augments'])}개")
+        if st2["unmatched_traits"]:
+            log(f"  [확인] 이름을 못 맞춘 시너지: {st2['unmatched_traits']}")
+    except Exception as e:  # noqa: BLE001
+        log(f"  앱 통계를 만들지 못했어요: {e!r}")
+        print(f"::warning::앱 통계(stats2.json)를 만들지 못했어요: {e!r}")
+
+
 def main():
     if not KEY:
         # 키가 아직 없으면 실패(빨간 X) 대신 조용히 끝내요. 키를 넣으면 다음 정각 실행부터 모아요.
@@ -429,6 +459,7 @@ def main():
     write_json(os.path.join(DATA, "matches.json.gz"), store, gz=True)
     write_json(os.path.join(DATA, "cache.json"), cache)
     st = aggregate(store, umap, comps)
+    write_insights(meta, store, comps)
     gv = Counter(m["gv"] for m in store).most_common(1)
     ladder = []
     for r, e in enumerate(entries[:N_LADDER], 1):

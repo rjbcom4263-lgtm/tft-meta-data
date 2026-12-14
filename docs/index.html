@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>TFT 메타 도우미</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <button class="back" id="back" aria-label="뒤로" hidden>‹</button>
+  <div class="ttl"><b id="title">TFT 메타 도우미</b><small id="sub">불러오는 중…</small></div>
+  <button class="more" id="moreBtn" aria-label="더보기">⋯</button>
+</header>
+<main id="view" aria-live="polite"><div class="empty">자료를 불러오는 중이에요…</div></main>
+<nav class="tabs" id="tabs">
+  <a href="#/comps" data-tab="comps"><i>◆</i><span>덱</span></a>
+  <a href="#/units" data-tab="units"><i>●</i><span>챔피언</span></a>
+  <a href="#/items" data-tab="items"><i>▲</i><span>아이템</span></a>
+  <a href="#/traits" data-tab="traits"><i>✦</i><span>시너지</span></a>
+  <a href="#/build" data-tab="build"><i>▦</i><span>덱 짜기</span></a>
+</nav>
+<script src="app.js"></script>
+</body>
+</html>

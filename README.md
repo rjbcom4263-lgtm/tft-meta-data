@@ -15,6 +15,14 @@ TFT 메타 도우미 앱이 받아 가는 자료 저장소예요. 지범님 개�
 3. 끝이에요. 키를 넣으면 다음 정각 17분 실행에서 자동으로 모으기 시작해요(10~40분). 쓰기 권한은 설정 파일에 들어 있어서 따로 바꿀 필요 없어요. 바로 돌리고 싶으면 **Actions › TFT 자료 모으기 › Run workflow** 를 눌러도 돼요.
 4. 앱 1.5.1은 자료 서버가 `rjbcom4263-lgtm` 으로 미리 맞춰져 있어서 설치만 하면 돼요.
 
+## 휴대폰 웹앱 켜기
+
+1. 저장소 **Settings › Pages** 에서 Source 를 **Deploy from a branch**, Branch 를 **main** / **/docs** 로 고르고 저장해요.
+2. 1~2분 뒤 `https://<GitHub 아이디>.github.io/tft-meta-data/` 로 열려요.
+3. 휴대폰에서 열고 홈 화면에 추가하면 앱처럼 써요. (아이폰: 사파리 공유 › 홈 화면에 추가, 안드로이드: 크롬 ⋮ › 앱 설치)
+
+앱 이름은 `docs/app.js` 맨 위 `APP_NAME`, `docs/index.html` 의 `<title>`, `docs/manifest.webmanifest` 의 `name` 세 곳에서 바꿔요.
+
 ## 키
 
 - 개발용 키는 24시간마다 만료돼요. 그러면 수집이 실패하니 개인용 키(Personal API Key)를 신청해 쓰는 게 좋아요.
