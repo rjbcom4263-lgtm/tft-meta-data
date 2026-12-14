@@ -393,10 +393,21 @@ public class OverlayService extends Service {
         }
     }
 
-    /** 증강 이름 바로 위에 등급 딱지를 띄워요. 누르면 자세히 보기, 20초 뒤 저절로 사라져요. */
+    @SuppressWarnings("deprecation")
+    private DisplayMetrics realScreen() {
+        DisplayMetrics m = new DisplayMetrics();
+        wm.getDefaultDisplay().getRealMetrics(m);
+        return m;
+    }
+
+    /**
+     * 증강 카드 아래 리롤 버튼 바로 오른쪽에 등급 딱지를 띄워요.
+     * TFT 모바일 증강 화면에서 리롤 버튼은 카드와 같은 가로 위치, 화면 높이의 약 87% 지점에 있어요.
+     * 누르면 자세히 보기, 20초 뒤 저절로 사라져요.
+     */
     private void showBadges(JSONArray arr) throws Exception {
         clearBadges();
-        DisplayMetrics m = screen();
+        DisplayMetrics m = realScreen();
         for (int i = 0; i < arr.length(); i++) {
             JSONObject a = arr.getJSONObject(i);
             String t = a.optString("t", "-");
@@ -412,7 +423,7 @@ public class OverlayService extends Service {
 
             TextView tier = new TextView(this);
             tier.setText(t);
-            tier.setTextColor(0xFF111111);
+            tier.setTextColor("-".equals(t) ? 0xFFC8CDD6 : 0xFF111111);
             tier.setTypeface(Typeface.DEFAULT_BOLD);
             tier.setTextSize(16);
             tier.setGravity(Gravity.CENTER);
@@ -423,7 +434,8 @@ public class OverlayService extends Service {
             row.addView(tier, new LinearLayout.LayoutParams(dp(28), dp(28)));
 
             TextView label = new TextView(this);
-            label.setText(a.optBoolean("pin") ? t + "등급 · 고정 덱 추천" : t + "등급");
+            boolean none = "-".equals(t);
+            label.setText((none ? "등급 없음" : t + "등급") + (a.optBoolean("pin") ? " · 고정 덱 추천" : ""));
             label.setTextColor(0xFFFFFFFF);
             label.setTextSize(13);
             label.setTypeface(Typeface.DEFAULT_BOLD);
@@ -440,10 +452,12 @@ public class OverlayService extends Service {
             if (Build.VERSION.SDK_INT >= 28)
                 lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             lp.gravity = Gravity.TOP | Gravity.START;
-            int cx = a.optInt("x") + a.optInt("w") / 2;
-            int top = a.optInt("y");
-            lp.x = clamp(cx - bw / 2, 0, m.widthPixels - bw);
-            lp.y = top - bh - dp(6) >= 0 ? top - bh - dp(6) : top + a.optInt("h") + dp(6);
+            int H = m.heightPixels;
+            int cx = a.optInt("cx");
+            int rerollY = Math.round(H * 0.867f);
+            int right = cx + Math.round(H * 0.075f);          // 리롤 버튼 오른쪽 가장자리 조금 바깥
+            lp.x = right + bw <= m.widthPixels ? right : cx - Math.round(H * 0.075f) - bw;   // 자리가 없으면 왼쪽에
+            lp.y = clamp(rerollY - bh / 2, 0, H - bh);
             row.setOnClickListener(v -> {
                 clearBadges();
                 showPanel();

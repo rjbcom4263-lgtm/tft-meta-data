@@ -428,6 +428,11 @@ def write_insights(meta, store, comps, updated=None):
         st2, history = insights.build(store, meta, lambda c: unit_key(umap, c), assign_comp, comps,
                                       history, updated, images=images)
         write_json(os.path.join(DOCS, "stats2.json"), st2)
+        try:
+            import images as im
+            im.augment_list(os.path.join(DOCS, "augments.json"), log)
+        except Exception as e:  # noqa: BLE001
+            log(f"  [증강 목록] 만들지 못했어요: {e!r}")
         write_json(hist_path, history)
         log(f"  앱 통계: 덱 {len(st2['comps'])}개, 시너지 {len(st2['traits'])}개, 증강 {len(st2['augments'])}개")
         if st2["unmatched_traits"]:

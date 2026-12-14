@@ -517,59 +517,108 @@ function editDist(a, b) {
   }
   return prev[b.length];
 }
+let AUGALL = null;          // 게임의 전체 증강 이름·설명 (Data Dragon). 등급표에 없는 증강도 알아봐요
+function augPool() {
+  if (augPool.cache) return augPool.cache;
+  const tier = new Map((M.AUG || []).map((a) => [normAug(a[2]), a]));
+  const pool = new Map();
+  for (const [k, a] of tier) pool.set(k, {n: a[2], t: a[0], d: a[3], full: ""});
+  for (const [n, full, img] of (AUGALL && AUGALL.a) || []) {
+    const k = normAug(n);
+    const e = pool.get(k) || {n, t: "-", d: full};
+    e.full = full; e.img = img;
+    pool.set(k, e);
+  }
+  const list = [...pool.entries()].filter(([k]) => k.length >= 2).map(([k, e]) => {
+    const fk = normAug(e.full).replace(/\?/g, "");
+    const bg = new Set();
+    for (let i = 0; i + 1 < fk.length; i++) bg.add(fk.slice(i, i + 2));
+    return {k, e, bg};
+  });
+  // 시너지·아이템·챔피언 이름처럼 증강이 아닌 글자는 건너뛰어요
+  const n = new Set();
+  const add = (v) => { if (typeof v === "string") { const k = normAug(v); if (k.length >= 2 && !pool.has(k)) n.add(k); } };
+  for (const t of M.T || []) { add(t[0]); add(t[1]); }
+  for (const [k, v] of Object.entries(M.U || {})) { add(k); add(Array.isArray(v) ? v[0] : v); }
+  Object.values(M.CS || {}).forEach(add);
+  Object.values(M.I || {}).forEach((v) => add(Array.isArray(v) ? v[0] : v));
+  return (augPool.cache = {list, noise: n});
+}
+
 function augMatch(p) {
   if (!M || !S || !p) return null;
-  const augs = (M.AUG || []).map((a) => ({a, k: normAug(a[2])})).filter((x) => x.k.length >= 2);
-  // 시너지·아이템·챔피언 이름처럼 증강이 아닌 글자는 건너뛰어요
-  if (!augMatch.noise) {
-    const aug = new Set(augs.map((x) => x.k));
-    const n = new Set();
-    const add = (v) => { if (typeof v === "string") { const k = normAug(v); if (k.length >= 2 && !aug.has(k)) n.add(k); } };
-    for (const t of M.T || []) { add(t[0]); add(t[1]); }
-    for (const [k, v] of Object.entries(M.U || {})) { add(k); add(Array.isArray(v) ? v[0] : v); }
-    Object.values(M.CS || {}).forEach(add);
-    Object.values(M.I || {}).forEach((v) => add(Array.isArray(v) ? v[0] : v));
-    Object.values((S && S.names) || {}).forEach(add);
-    augMatch.noise = n;
+  if (AUGALL === null) {               // 처음 한 번 전체 증강 목록을 받아요 (못 받으면 등급표만 써요)
+    if (!augMatch.loading) augMatch.loading = getJSON("augments.json").then((j) => { AUGALL = j; }, () => { AUGALL = false; }).then(() => { augPool.cache = null; });
+    return null;
   }
-  // 한 줄씩, 그리고 이름이 두 줄로 나뉜 경우를 위해 붙인 두 줄도 봐요
-  const lines = p.lines || [];
+  const {list: pool, noise} = augPool();
+  const W = p.w || 1, H = p.h || 1;
+  // 한 줄씩 + 가로로 붙은 조각 + 위아래로 나뉜 두 줄을 후보로 봐요
+  const lines = (p.lines || []).filter((l) => l.t && l.t.trim());
   const cands = lines.slice();
-  for (let i = 0; i + 1 < lines.length; i++) {
-    const a = lines[i], b = lines[i + 1];
-    if (Math.abs(a.x + a.w / 2 - (b.x + b.w / 2)) < Math.max(a.w, b.w) && b.y - (a.y + a.h) < a.h * 1.2 && b.y > a.y)
-      cands.push({t: a.t + b.t, x: Math.min(a.x, b.x), y: a.y, w: Math.max(a.x + a.w, b.x + b.w) - Math.min(a.x, b.x), h: b.y + b.h - a.y});
+  for (const a of lines) for (const b of lines) {
+    if (a === b || noise.has(normAug(a.t)) || noise.has(normAug(b.t))) continue;
+    const sameRow = Math.abs(a.y - b.y) < Math.max(a.h, b.h) * 0.6 && b.x > a.x && b.x - (a.x + a.w) < Math.max(a.h, b.h) * 1.5;
+    const below = Math.abs(a.x + a.w / 2 - (b.x + b.w / 2)) < Math.max(a.w, b.w) * 0.6 && b.y > a.y && b.y - (a.y + a.h) < a.h * 1.2;
+    if (sameRow || below) cands.push({t: a.t + b.t, x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.max(a.x + a.w, b.x + b.w) - Math.min(a.x, b.x), h: Math.max(a.y + a.h, b.y + b.h) - Math.min(a.y, b.y), j: 1});
   }
-  const hits = [];
+  const votes = [];
   for (const c of cands) {
     const k = normAug(c.t);
-    if (k.length < 2 || augMatch.noise.has(k)) continue;
+    if (k.length < 2 || noise.has(k)) continue;
+    const cx = c.x + c.w / 2;
+    // 이름과 맞춰 보기
     let best = null, bs = 0;
-    for (const x of augs) {
+    for (const x of pool) {
       if (Math.abs(x.k.length - k.length) > Math.max(2, x.k.length * 0.35)) continue;
       const sc = 1 - editDist(k, x.k) / Math.max(k.length, x.k.length);
       if (sc > bs) { bs = sc; best = x; }
     }
-    const need = best && best.k.length <= 3 ? 1 : 0.75;
-    if (best && bs >= need) hits.push({a: best.a, sc: bs, x: c.x, y: c.y, w: c.w, h: c.h});
+    if (best && bs >= (best.k.length <= 3 ? 1 : c.j ? 0.85 : 0.75)) votes.push({x: best, s: bs * 2, cx, y: c.y, h: c.h, name: true});
+    // 설명 글과 맞춰 보기 (긴 줄만, 두 글자 묶음이 얼마나 겹치는지)
+    if (!c.j && k.length >= 8) {
+      const g = [];
+      for (let i = 0; i + 1 < k.length; i++) g.push(k.slice(i, i + 2));
+      let db = null, ds = 0;
+      for (const x of pool) {
+        if (!x.bg.size) continue;
+        let hit = 0;
+        for (const q of g) if (x.bg.has(q)) hit++;
+        const sc = hit / g.length;
+        if (sc > ds) { ds = sc; db = x; }
+      }
+      if (db && ds >= 0.7) votes.push({x: db, s: ds, cx, y: c.y, h: c.h});
+    }
   }
-  // 같은 증강은 가장 잘 맞는 하나만, 그리고 같은 높이에 나란히 놓인 카드 줄을 골라요
-  const by = new Map();
-  for (const h of hits.sort((a, b) => b.sc - a.sc)) if (!by.has(h.a[2])) by.set(h.a[2], h);
-  let list = [...by.values()];
-  const H = p.h || 1;
-  let row = [];
-  for (const h of list) {
-    const same = list.filter((o) => Math.abs(o.y - h.y) < H * 0.08);
-    if (same.length > row.length) row = same;
+  // 카드(세로 줄)별로 표를 모아 가장 많이 받은 증강을 골라요
+  const cols = [];
+  for (const v of votes.sort((a, b) => a.cx - b.cx)) {
+    let col = cols.find((c) => Math.abs(c.cx - v.cx) < W * 0.09);
+    if (!col) cols.push(col = {cx: v.cx, vs: []});
+    col.vs.push(v);
+    col.cx = col.vs.reduce((t, o) => t + o.cx, 0) / col.vs.length;
   }
-  list = (row.length >= 2 ? row : list).sort((a, b) => a.x - b.x).slice(0, 4);
   const pc = S.comps.find((c) => c.id === pinned());
   const why = new Map(pc ? (pc.augs || []).map((a) => [a[0], a[1]]) : []);
-  const out = list.map((h) => ({n: h.a[2], t: h.a[0], d: h.a[3], pin: why.has(h.a[2]), why: why.get(h.a[2]) || "", x: h.x, y: h.y, w: h.w, h: h.h}));
-  lastScan = {at: Date.now(), list: out, deck: pc ? pc.name : ""};
+  const out = [];
+  for (const col of cols) {
+    const sum = new Map();
+    for (const v of col.vs) sum.set(v.x, (sum.get(v.x) || 0) + v.s);
+    const [x, score] = [...sum.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (score < 1.4) continue;
+    const nv = col.vs.filter((v) => v.x === x && v.name).sort((a, b) => b.s - a.s)[0];
+    const top = Math.min(...col.vs.filter((v) => v.x === x).map((v) => v.y));
+    const e = x.e;
+    out.push({n: e.n, t: e.t, d: e.d, img: e.img || "", pin: why.has(e.n), why: why.get(e.n) || "",
+              cx: Math.round(nv ? nv.cx : col.cx), y: nv ? nv.y : top, h: nv ? nv.h : 0, score: +score.toFixed(2)});
+  }
+  // 같은 증강이 두 번 나오면 점수가 높은 쪽만
+  const uniq = new Map();
+  for (const o of out) if (!uniq.has(o.n) || uniq.get(o.n).score < o.score) uniq.set(o.n, o);
+  const res = [...uniq.values()].sort((a, b) => a.cx - b.cx).slice(0, 4);
+  lastScan = {at: Date.now(), list: res, deck: pc ? pc.name : ""};
   if (location.hash.startsWith("#/scan")) route(true);
-  return out;
+  return res;
 }
 window.augMatch = augMatch;
 
@@ -583,7 +632,7 @@ function viewScan() {
       <div class="mut" style="margin-top:8px">화면은 버튼을 누를 때 한 번만 읽고 어디에도 보내지 않아요. 등급은 공략 등급표 기준이에요.</div>`;
   }
   const cards = lastScan.list.map((a) => `<div class="sec scard${a.pin ? " pinned" : ""}">
-      <div style="display:flex;align-items:center;gap:8px">${tierBox(a.t, "sm")}<b style="flex:1">${esc(a.n)}</b>${a.pin ? '<span class="tag pin">고정 덱 추천</span>' : ""}</div>
+      <div style="display:flex;align-items:center;gap:8px">${tierBox(a.t, "sm")}<b style="flex:1">${esc(a.n)}</b>${a.t === "-" ? '<span class="tag">등급 없음</span>' : ""}${a.pin ? '<span class="tag pin">고정 덱 추천</span>' : ""}</div>
       <div class="mut" style="margin-top:4px">${esc(a.d)}</div>${a.why ? `<div class="note" style="margin:6px 0 0">${esc(lastScan.deck)}: ${esc(a.why)}</div>` : ""}</div>`).join("");
   return `${cards || '<div class="empty">증강 이름을 찾지 못했어요.<br><small>증강 세 개가 다 보이는 화면에서 다시 읽어 주세요.</small></div>'}
     ${lastScan.deck ? "" : '<div class="mut">덱을 고정하면 그 덱에 맞는 증강에 표시가 붙어요.</div>'}

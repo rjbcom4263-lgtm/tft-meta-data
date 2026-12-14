@@ -108,3 +108,42 @@ def resolve(raw_by_app, cached, log, max_age=86400):
         if key(raw) in ranges:
             rng[app_id] = ranges[key(raw)]
     return out, rng, cached
+
+
+def clean_desc(t):
+    t = re.sub(r"<br\s*/?>", " ", str(t or ""))
+    t = re.sub(r"<[^>]+>", "", t)
+    t = re.sub(r"@[^@]*@", "?", t)          # 숫자 자리표시(@Value@)는 게임에서 숫자로 바뀌어요
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def augment_list(path, log, max_age=20 * 3600):
+    """게임에 나오는 증강 전체 이름·설명·그림(Data Dragon ko_KR). 등급표에 없는 증강도 화면에서 알아보려고 써요.
+    결과는 docs/augments.json 에 두고, 하루에 한 번쯤만 새로 받아요."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+        if time.time() - old.get("t", 0) < max_age:
+            return old
+    except Exception:  # noqa: BLE001
+        old = None
+    try:
+        ver = get(f"{DD}/api/versions.json")[0]
+        data = get(f"{DD}/cdn/{ver}/data/ko_KR/tft-augments.json").get("data", {})
+    except Exception as e:  # noqa: BLE001
+        log(f"  [증강 목록] Data Dragon 실패: {e!r}")
+        return old
+    seen, rows = set(), []
+    for k, v in sorted(data.items()):
+        name = (v.get("name") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        img = (v.get("image") or {}).get("full")
+        url = f"{DD}/cdn/{ver}/img/{(v.get('image') or {}).get('group') or 'tft-augment'}/{img}" if img else ""
+        rows.append([name, clean_desc(v.get("description")), url])
+    out = {"t": int(time.time()), "ver": ver, "a": rows}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
+    log(f"  [증강 목록] Data Dragon {ver}: {len(rows)}개")
+    return out
