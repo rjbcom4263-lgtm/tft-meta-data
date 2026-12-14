@@ -11,6 +11,10 @@ import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.content.res.Configuration;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -28,18 +32,30 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 게임 위에 떠 있는 육각형 버튼.
  * - 누르면 공략 창이 펼쳐지고, 창의 × 로 접혀요.
  * - 끌어서 옮기고, 화면 아래 × 칸에 놓으면 꺼져요. 그 밖에 놓으면 가까운 가장자리에 붙어요.
  * - 창 오른쪽 아래 모서리를 끌면 창 크기가 바뀌어요. 위치·크기는 기억해요.
- * 게임 화면을 읽거나 게임에 손대지 않고, 공략 화면만 띄워요.
+ * - 버튼을 길게 누르면(또는 창의 "증강") 그 순간 화면을 한 번만 읽어 증강 카드 위에 등급을 띄워요.
+ * 게임에 손대지 않고, 화면은 누를 때만 읽어요.
  */
 public class OverlayService extends Service {
     static boolean running;
     private static final String CH = "overlay";
     private static final String STOP = "kr.sunbanggak.app.STOP";
+    static final String CONSENT = "kr.sunbanggak.app.CONSENT";
+    static final String DENIED = "kr.sunbanggak.app.DENIED";
 
     private WindowManager wm;
     private SharedPreferences prefs;
@@ -53,6 +69,10 @@ public class OverlayService extends Service {
     private WebView web;
     private boolean open;
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private ScreenReader reader;
+    private boolean scanning;
+    private final List<View> badges = new ArrayList<>();
+    private final Runnable clearBadgesLater = this::clearBadges;
 
     @Override
     public IBinder onBind(Intent i) { return null; }
@@ -62,21 +82,29 @@ public class OverlayService extends Service {
         super.onCreate();
         running = true;
         prefs = getSharedPreferences("overlay", MODE_PRIVATE);
-        startAsForeground();
+        startAsForeground(false);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         addBubble();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && STOP.equals(intent.getAction())) {
+        String act = intent == null ? null : intent.getAction();
+        if (STOP.equals(act)) {
             stopSelf();
             return START_NOT_STICKY;
+        }
+        if (CONSENT.equals(act)) {
+            onConsent(intent.getIntExtra("code", 0), intent.getParcelableExtra("data"));
+        } else if (DENIED.equals(act)) {
+            scanning = false;
+            showBubble();
+            toast("화면 읽기를 허락해야 증강 등급을 띄울 수 있어요");
         }
         return START_STICKY;
     }
 
-    private void startAsForeground() {
+    private void startAsForeground(boolean projection) {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(CH, "게임 위 버튼", NotificationManager.IMPORTANCE_MIN);
@@ -90,13 +118,16 @@ public class OverlayService extends Service {
         Notification.Builder nb = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH) : new Notification.Builder(this);
         Notification n = nb.setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle("순방각 버튼이 켜져 있어요")
-                .setContentText("버튼을 화면 아래 × 로 끌어 놓으면 꺼져요")
+                .setContentText(projection ? "증강 고를 때 버튼을 길게 누르면 등급을 띄워요" : "버튼을 화면 아래 × 로 끌어 놓으면 꺼져요")
                 .setContentIntent(openApp)
                 .addAction(new Notification.Action.Builder(null, "끄기", stop).build())
                 .setOngoing(true)
                 .build();
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    | (projection ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0));
+        } else if (Build.VERSION.SDK_INT >= 29 && projection) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         } else {
             startForeground(1, n);
         }
@@ -136,19 +167,27 @@ public class OverlayService extends Service {
         clampBubble();
         final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
         bubble.setOnTouchListener(new View.OnTouchListener() {
-            float sx, sy; int ox, oy; boolean moved;
+            float sx, sy; int ox, oy; boolean moved, longFired;
+            final Runnable longPress = () -> {
+                longFired = true;
+                buzz();
+                startScan();
+            };
 
             @Override
             public boolean onTouch(View v, MotionEvent e) {
                 switch (e.getAction()) {
                     case MotionEvent.ACTION_DOWN:
-                        sx = e.getRawX(); sy = e.getRawY(); ox = bp.x; oy = bp.y; moved = false;
+                        sx = e.getRawX(); sy = e.getRawY(); ox = bp.x; oy = bp.y; moved = false; longFired = false;
                         bubble.setAlpha(1f);
+                        ui.postDelayed(longPress, 550);   // 길게 누르면 증강 읽기
                         return true;
                     case MotionEvent.ACTION_MOVE: {
                         float dx = e.getRawX() - sx, dy = e.getRawY() - sy;
+                        if (longFired) return true;
                         if (!moved && (Math.abs(dx) > slop || Math.abs(dy) > slop)) {
                             moved = true;
+                            ui.removeCallbacks(longPress);
                             showTrash();
                         }
                         if (moved) {
@@ -162,7 +201,10 @@ public class OverlayService extends Service {
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
                         bubble.setAlpha(0.92f);
+                        ui.removeCallbacks(longPress);
+                        if (longFired) return true;
                         if (!moved) {
+                            clearBadges();
                             togglePanel();
                             return true;
                         }
@@ -246,6 +288,179 @@ public class OverlayService extends Service {
             if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(20, VibrationEffect.DEFAULT_AMPLITUDE));
             else v.vibrate(20);
         } catch (Exception ignored) { }
+    }
+
+    // ---------- 증강 읽기 ----------
+    private void toast(String t) {
+        Toast.makeText(this, t, Toast.LENGTH_SHORT).show();
+    }
+
+    private void showBubble() {
+        if (bubble != null && !open) bubble.setVisibility(View.VISIBLE);
+    }
+
+    void startScan() {
+        if (scanning) return;
+        scanning = true;
+        clearBadges();
+        if (open) hidePanel();
+        bubble.setVisibility(View.GONE);          // 버튼과 창이 글자 읽기에 섞이지 않게 잠깐 숨겨요
+        if (reader == null || !reader.ready()) {
+            Intent i = new Intent(this, CaptureActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            try {
+                startActivity(i);
+            } catch (Exception e) {
+                scanning = false;
+                showBubble();
+                toast("화면 읽기 허락 창을 열지 못했어요");
+            }
+            return;
+        }
+        ui.postDelayed(this::capture, 150);
+    }
+
+    private void onConsent(int code, Intent data) {
+        if (data == null) { scanning = false; showBubble(); return; }
+        try {
+            startAsForeground(true);   // 안드로이드 14부터는 허락을 받은 뒤, 화면을 받기 전에 꼭 이렇게 해야 해요
+            MediaProjectionManager m = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+            MediaProjection mp = m.getMediaProjection(code, data);
+            if (reader == null) reader = new ScreenReader(this);
+            reader.start(mp, () -> {
+                startAsForeground(false);
+                if (scanning) { scanning = false; showBubble(); }
+            });
+        } catch (Exception e) {
+            scanning = false;
+            showBubble();
+            toast("화면 읽기를 시작하지 못했어요");
+            return;
+        }
+        ui.postDelayed(this::capture, 600);         // 허락 창이 사라질 때까지 잠깐 기다려요
+    }
+
+    private void capture() {
+        reader.capture(new ScreenReader.Done() {
+            @Override
+            public void ok(JSONObject payload) {
+                scanning = false;
+                showBubble();
+                ensurePanel();
+                match(payload.toString(), 0);
+            }
+
+            @Override
+            public void fail(String why) {
+                scanning = false;
+                showBubble();
+                toast(why);
+            }
+        });
+    }
+
+    /** 읽은 글자를 웹 화면(app.js augMatch)에 넘겨 증강 이름과 맞춰요. */
+    private void match(String payload, int tries) {
+        if (tries == 6 && !open) showPanel();       // 웹 화면이 아직 준비 안 됐으면 창을 열어 깨워요
+        web.evaluateJavascript("(window.augMatch && augMatch(" + payload + ")) || null", v -> {
+            if (v == null || "null".equals(v)) {
+                if (tries < 20) ui.postDelayed(() -> match(payload, tries + 1), 400);
+                else toast("공략 자료를 아직 받지 못했어요");
+                return;
+            }
+            try {
+                JSONArray arr = new JSONArray(v);
+                if (arr.length() == 0) {
+                    toast("증강 이름을 찾지 못했어요. 증강 3개가 보일 때 다시 길게 눌러 주세요");
+                } else if (open) {
+                    web.evaluateJavascript("location.hash='#/scan'", null);
+                } else {
+                    showBadges(arr);
+                }
+            } catch (Exception e) {
+                toast("증강 이름을 찾지 못했어요");
+            }
+        });
+    }
+
+    private static int tierColor(String t) {
+        switch (t) {
+            case "S": return 0xFFFF5D5D;
+            case "A": return 0xFFFF9F43;
+            case "B": return 0xFFF6D743;
+            case "C": return 0xFF7BD389;
+            case "D": return 0xFF6EA8FF;
+            default: return 0xFF2A2F3A;
+        }
+    }
+
+    /** 증강 이름 바로 위에 등급 딱지를 띄워요. 누르면 자세히 보기, 20초 뒤 저절로 사라져요. */
+    private void showBadges(JSONArray arr) throws Exception {
+        clearBadges();
+        DisplayMetrics m = screen();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject a = arr.getJSONObject(i);
+            String t = a.optString("t", "-");
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(4), dp(3), dp(8), dp(3));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xE6121419);
+            bg.setCornerRadius(dp(10));
+            bg.setStroke(dp(2), a.optBoolean("pin") ? 0xFF4F8CFF : tierColor(t));
+            row.setBackground(bg);
+
+            TextView tier = new TextView(this);
+            tier.setText(t);
+            tier.setTextColor(0xFF111111);
+            tier.setTypeface(Typeface.DEFAULT_BOLD);
+            tier.setTextSize(16);
+            tier.setGravity(Gravity.CENTER);
+            GradientDrawable tb = new GradientDrawable();
+            tb.setColor(tierColor(t));
+            tb.setCornerRadius(dp(7));
+            tier.setBackground(tb);
+            row.addView(tier, new LinearLayout.LayoutParams(dp(28), dp(28)));
+
+            TextView label = new TextView(this);
+            label.setText(a.optBoolean("pin") ? t + "등급 · 고정 덱 추천" : t + "등급");
+            label.setTextColor(0xFFFFFFFF);
+            label.setTextSize(13);
+            label.setTypeface(Typeface.DEFAULT_BOLD);
+            label.setPadding(dp(6), 0, 0, 0);
+            row.addView(label);
+
+            row.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+            int bw = row.getMeasuredWidth(), bh = row.getMeasuredHeight();
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, type(),
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT);
+            if (Build.VERSION.SDK_INT >= 28)
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            lp.gravity = Gravity.TOP | Gravity.START;
+            int cx = a.optInt("x") + a.optInt("w") / 2;
+            int top = a.optInt("y");
+            lp.x = clamp(cx - bw / 2, 0, m.widthPixels - bw);
+            lp.y = top - bh - dp(6) >= 0 ? top - bh - dp(6) : top + a.optInt("h") + dp(6);
+            row.setOnClickListener(v -> {
+                clearBadges();
+                showPanel();
+                web.evaluateJavascript("location.hash='#/scan'", null);
+            });
+            wm.addView(row, lp);
+            badges.add(row);
+        }
+        ui.postDelayed(clearBadgesLater, 20000);
+    }
+
+    private void clearBadges() {
+        ui.removeCallbacks(clearBadgesLater);
+        for (View v : badges) {
+            try { wm.removeView(v); } catch (Exception ignored) { }
+        }
+        badges.clear();
     }
 
     // ---------- 펼친 창 ----------
@@ -360,6 +575,8 @@ public class OverlayService extends Service {
     public void onDestroy() {
         running = false;
         hideTrash();
+        clearBadges();
+        if (reader != null) reader.release();
         try { if (panel != null && panel.getParent() != null) wm.removeView(panel); } catch (Exception ignored) { }
         try { if (bubble != null) wm.removeView(bubble); } catch (Exception ignored) { }
         if (web != null) web.destroy();
@@ -370,5 +587,8 @@ public class OverlayService extends Service {
     private class Bridge {
         @JavascriptInterface
         public void collapse() { ui.post(OverlayService.this::hidePanel); }
+
+        @JavascriptInterface
+        public void scan() { ui.post(OverlayService.this::startScan); }
     }
 }

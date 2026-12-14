@@ -44,4 +44,6 @@ preBuild.dependsOn("copyWeb")
 
 dependencies {
     implementation "androidx.webkit:webkit:1.12.1"
+    // 휴대폰 안에서 한글 글자 읽기 (인터넷으로 보내지 않음)
+    implementation "com.google.mlkit:text-recognition-korean:16.0.1"
 }

@@ -472,6 +472,7 @@ function viewMore() {
   return `<div class="sec">
       <a class="kv" href="#/ladder"><span>랭킹표 (챌린저·그랜드마스터)</span><span>›</span></a>
       <a class="kv" href="#/augs"><span>증강 티어</span><span>›</span></a>
+      <a class="kv" href="#/scan"><span>증강 고르기 도우미 (화면 읽기)</span><span>›</span></a>
       <a class="kv" href="#/info"><span>자료 정보</span><span>›</span></a>
     </div>
     <h2>휴대폰 홈 화면에 추가</h2>
@@ -501,6 +502,94 @@ function viewAugs() {
     ${tiers || '<div class="empty">찾는 증강이 없어요</div>'}${note}`;
 }
 
+// ---------- 증강 고르기 도우미 ----------
+// 안드로이드 앱이 버튼을 누른 순간의 화면 글자(OCR)를 넘겨주면, 증강 이름과 맞춰 등급을 붙여요.
+// 화면은 버튼을 누를 때 한 번만 읽고, 등급은 미리 정해 둔 공략 등급표만 써요(실시간 승률 없음).
+let lastScan = null;
+const normAug = (t) => String(t || "").replace(/[lI1|!]/g, "I").replace(/[^가-힣A-Za-z0-9]/g, "").toUpperCase();
+function editDist(a, b) {
+  if (a === b) return 0;
+  let prev = Array.from({length: b.length + 1}, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+function augMatch(p) {
+  if (!M || !S || !p) return null;
+  const augs = (M.AUG || []).map((a) => ({a, k: normAug(a[2])})).filter((x) => x.k.length >= 2);
+  // 시너지·아이템·챔피언 이름처럼 증강이 아닌 글자는 건너뛰어요
+  if (!augMatch.noise) {
+    const aug = new Set(augs.map((x) => x.k));
+    const n = new Set();
+    const add = (v) => { if (typeof v === "string") { const k = normAug(v); if (k.length >= 2 && !aug.has(k)) n.add(k); } };
+    for (const t of M.T || []) { add(t[0]); add(t[1]); }
+    for (const [k, v] of Object.entries(M.U || {})) { add(k); add(Array.isArray(v) ? v[0] : v); }
+    Object.values(M.CS || {}).forEach(add);
+    Object.values(M.I || {}).forEach((v) => add(Array.isArray(v) ? v[0] : v));
+    Object.values((S && S.names) || {}).forEach(add);
+    augMatch.noise = n;
+  }
+  // 한 줄씩, 그리고 이름이 두 줄로 나뉜 경우를 위해 붙인 두 줄도 봐요
+  const lines = p.lines || [];
+  const cands = lines.slice();
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const a = lines[i], b = lines[i + 1];
+    if (Math.abs(a.x + a.w / 2 - (b.x + b.w / 2)) < Math.max(a.w, b.w) && b.y - (a.y + a.h) < a.h * 1.2 && b.y > a.y)
+      cands.push({t: a.t + b.t, x: Math.min(a.x, b.x), y: a.y, w: Math.max(a.x + a.w, b.x + b.w) - Math.min(a.x, b.x), h: b.y + b.h - a.y});
+  }
+  const hits = [];
+  for (const c of cands) {
+    const k = normAug(c.t);
+    if (k.length < 2 || augMatch.noise.has(k)) continue;
+    let best = null, bs = 0;
+    for (const x of augs) {
+      if (Math.abs(x.k.length - k.length) > Math.max(2, x.k.length * 0.35)) continue;
+      const sc = 1 - editDist(k, x.k) / Math.max(k.length, x.k.length);
+      if (sc > bs) { bs = sc; best = x; }
+    }
+    const need = best && best.k.length <= 3 ? 1 : 0.75;
+    if (best && bs >= need) hits.push({a: best.a, sc: bs, x: c.x, y: c.y, w: c.w, h: c.h});
+  }
+  // 같은 증강은 가장 잘 맞는 하나만, 그리고 같은 높이에 나란히 놓인 카드 줄을 골라요
+  const by = new Map();
+  for (const h of hits.sort((a, b) => b.sc - a.sc)) if (!by.has(h.a[2])) by.set(h.a[2], h);
+  let list = [...by.values()];
+  const H = p.h || 1;
+  let row = [];
+  for (const h of list) {
+    const same = list.filter((o) => Math.abs(o.y - h.y) < H * 0.08);
+    if (same.length > row.length) row = same;
+  }
+  list = (row.length >= 2 ? row : list).sort((a, b) => a.x - b.x).slice(0, 4);
+  const pc = S.comps.find((c) => c.id === pinned());
+  const why = new Map(pc ? (pc.augs || []).map((a) => [a[0], a[1]]) : []);
+  const out = list.map((h) => ({n: h.a[2], t: h.a[0], d: h.a[3], pin: why.has(h.a[2]), why: why.get(h.a[2]) || "", x: h.x, y: h.y, w: h.w, h: h.h}));
+  lastScan = {at: Date.now(), list: out, deck: pc ? pc.name : ""};
+  if (location.hash.startsWith("#/scan")) route(true);
+  return out;
+}
+window.augMatch = augMatch;
+
+function viewScan() {
+  setTitle("증강 고르기");
+  const canScan = !!(window.Overlay && window.Overlay.scan);
+  const btn = canScan ? `<button class="btn" data-act="scan">화면의 증강 읽기</button>` : "";
+  if (!lastScan) {
+    return `<div class="note">증강을 고르는 화면에서 떠 있는 버튼을 <b>길게 누르거나</b> 아래 버튼을 누르면, 그 순간 화면에 보이는 증강 이름을 읽어 옆에 등급을 붙여 드려요.</div>
+      ${canScan ? `<div class="actions">${btn}</div>` : '<div class="note">이 기능은 안드로이드 앱에서만 쓸 수 있어요.</div>'}
+      <div class="mut" style="margin-top:8px">화면은 버튼을 누를 때 한 번만 읽고 어디에도 보내지 않아요. 등급은 공략 등급표 기준이에요.</div>`;
+  }
+  const cards = lastScan.list.map((a) => `<div class="sec scard${a.pin ? " pinned" : ""}">
+      <div style="display:flex;align-items:center;gap:8px">${tierBox(a.t, "sm")}<b style="flex:1">${esc(a.n)}</b>${a.pin ? '<span class="tag pin">고정 덱 추천</span>' : ""}</div>
+      <div class="mut" style="margin-top:4px">${esc(a.d)}</div>${a.why ? `<div class="note" style="margin:6px 0 0">${esc(lastScan.deck)}: ${esc(a.why)}</div>` : ""}</div>`).join("");
+  return `${cards || '<div class="empty">증강 이름을 찾지 못했어요.<br><small>증강 세 개가 다 보이는 화면에서 다시 읽어 주세요.</small></div>'}
+    ${lastScan.deck ? "" : '<div class="mut">덱을 고정하면 그 덱에 맞는 증강에 표시가 붙어요.</div>'}
+    <div class="actions">${btn}<a class="btn ghost" href="#/augs">증강 등급표</a></div>`;
+}
+
 // 한글 초성 검색: "계산된 패배" -> "ㄱㅅㄷ ㅍㅂ"
 function chosung(t) {
   const C = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
@@ -517,7 +606,7 @@ function viewInfo() {
       <div class="kv"><span>범위</span><span>한국 챌린저·그랜드마스터 랭크</span></div>
       <div class="kv"><span>오르내림 비교 기준</span><span>${S.base ? new Date(S.base).toLocaleString("ko-KR") : "아직 없음"}</span></div>
     </div>
-    <div class="note">6시간마다 라이엇 공식 API로 최근 게임을 모아 다시 계산해요. 덱 티어는 판수가 적은 덱이 운 좋게 위로 올라가지 않도록 평균 4.5등 쪽으로 당겨서 매겨요.</div>
+    <div class="note">1시간마다 라이엇 공식 API로 최근 게임을 모아 다시 계산해요. 덱 티어는 판수가 적은 덱이 운 좋게 위로 올라가지 않도록 평균 4.5등 쪽으로 당겨서 매겨요.</div>
     <div class="mut" style="margin-top:16px">${esc(APP_NAME)} was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</div>`;
 }
 
@@ -536,12 +625,12 @@ async function route(keep) {
   const arg = rest.length ? decodeURIComponent(rest.join("/")) : undefined;
   const tab = {comp: "comps", unit: "units", item: "items", trait: "traits"}[page] || page;
   document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
-  const detail = ["comp", "unit", "item", "trait", "ladder", "augs", "info"].includes(page);
+  const detail = ["comp", "unit", "item", "trait", "ladder", "augs", "info", "scan"].includes(page);
   $("#back").hidden = !detail;
   setTitle(APP_NAME);
   const views = {comps: viewComps, comp: viewComp, units: viewUnits, unit: viewUnit, items: viewItems, item: viewItem,
                  traits: viewTraits, trait: viewTrait, build: () => viewBuild(rest.length ? rest.join("/") : (board.length ? undefined : "")),
-                 more: viewMore, ladder: viewLadder, augs: viewAugs, info: viewInfo};
+                 more: viewMore, ladder: viewLadder, augs: viewAugs, info: viewInfo, scan: viewScan};
   const fn = views[page] || viewComps;
   render(await fn(arg), keep === true);
   const on = document.querySelector(".lvtabs .on");
@@ -565,6 +654,7 @@ document.addEventListener("click", (e) => {
   if (d.del) { setBoard(board.filter((u) => u !== d.del)); return; }
   if (d.add) { if (!board.includes(d.add) && board.length < 12) setBoard([...board, d.add]); return; }
   if (d.act === "clear") { setBoard([]); return; }
+  if (d.act === "scan") { if (window.Overlay && window.Overlay.scan) window.Overlay.scan(); return; }
   if (d.act === "share") {
     const url = location.href;
     if (navigator.share) navigator.share({title: APP_NAME, url}).catch(() => {});
@@ -618,6 +708,12 @@ if (OVERLAY) {
   const x = document.createElement("button");
   x.className = "more"; x.textContent = "×"; x.setAttribute("aria-label", "접기");
   x.addEventListener("click", () => window.Overlay && window.Overlay.collapse());
+  if (window.Overlay && window.Overlay.scan) {
+    const sc = document.createElement("button");
+    sc.className = "scanbtn"; sc.textContent = "증강"; sc.setAttribute("aria-label", "화면의 증강 읽기");
+    sc.addEventListener("click", () => window.Overlay.scan());
+    $(".top").insertBefore(sc, $(".top .zoom"));
+  }
   $(".top").appendChild(x);
 }
 $("#back").addEventListener("click", () => (history.length > 1 ? history.back() : (location.hash = "#/comps")));
