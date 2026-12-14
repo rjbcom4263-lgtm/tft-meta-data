@@ -88,8 +88,11 @@ function spark(h) {
 function traitInfo(t) { return M.T.find((x) => x[0] === t); }
 
 // ---------- 자료 불러오기 ----------
+// 안드로이드 앱 안에서는 앱에 넣어 둔 자료가 오래됐을 수 있어서 GitHub에서 먼저 받아요.
+const IN_APP = location.host === "appassets.androidplatform.net";
+
 async function getJSON(name) {
-  for (const base of ["", RAW]) {
+  for (const base of IN_APP ? [RAW, ""] : ["", RAW]) {
     try {
       const r = await fetch(base + name, {cache: "no-cache"});
       if (r.ok) return await r.json();
@@ -529,5 +532,5 @@ if (OVERLAY) {
 $("#back").addEventListener("click", () => (history.length > 1 ? history.back() : (location.hash = "#/comps")));
 $("#moreBtn").addEventListener("click", () => (location.hash = "#/more"));
 window.addEventListener("hashchange", () => { ui.compTab = "board"; ui.compLv = null; route(); });
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if (!IN_APP && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 load();

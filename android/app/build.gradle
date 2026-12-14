@@ -1,0 +1,47 @@
+plugins { id "com.android.application" }
+
+// 웹앱(docs/)을 앱 안에 넣어서 인터넷이 없어도 화면이 열려요. 자료(json)는 열 때마다 GitHub에서 새로 받아요.
+def webOut = layout.buildDirectory.dir("webassets")
+tasks.register("copyWeb", Copy) {
+    from(rootProject.file("../docs")) { exclude "history.json" }
+    into(webOut.map { it.dir("web") })
+}
+
+android {
+    namespace "kr.sunbanggak.app"
+    compileSdk 35
+    defaultConfig {
+        applicationId "kr.sunbanggak.app"
+        minSdk 26
+        targetSdk 34
+        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1") as int)
+        versionName "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+    }
+    signingConfigs {
+        // 개인용 설치 파일이라 늘 같은 열쇠로 서명해요. 그래야 새 버전을 지우지 않고 덮어 설치할 수 있어요.
+        own {
+            storeFile file("sunbanggak.keystore")
+            storePassword "sunbanggak"
+            keyAlias "sunbanggak"
+            keyPassword "sunbanggak"
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.own
+        }
+        debug { signingConfig signingConfigs.own }
+    }
+    sourceSets { main { assets.srcDir(webOut) } }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+preBuild.dependsOn("copyWeb")
+
+dependencies {
+    implementation "androidx.webkit:webkit:1.12.1"
+}
