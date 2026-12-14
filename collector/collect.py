@@ -468,6 +468,10 @@ def main():
     except RiotError as e:
         if e.code in (401, 403):
             log(f"라이엇 API 키가 거부됐어요 ({e.code}). 키가 만료됐거나 잘못됐어요. 새 키로 저장소 비밀 값을 바꿔 주세요.")
+            # 키 내용은 남기지 않고 모양만 알려 줘요 (붙여 넣기 실수 찾기용)
+            shape = re.sub(r"[A-Za-z0-9]", "x", KEY)
+            log(f"  [키 모양] RGAPI- 로 시작: {KEY.startswith('RGAPI-')}, 글자 수: {len(KEY)} (정상은 42), "
+                f"따옴표/공백/= 포함: {any(c in KEY for c in chr(34) + chr(39) + ' =')}, 모양: {shape[:6]}…")
             return 3
         raise
     store = prune(store)
