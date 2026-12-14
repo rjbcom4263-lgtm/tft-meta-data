@@ -24,6 +24,9 @@ def key(s):
     return re.sub(r"[^a-z0-9]", "", str(s or "").lower())
 
 
+NAMES = {}   # 라이엇 원래 id(정리한 키) -> 공식 한국어 이름 (아이템·시너지)
+
+
 def from_ddragon(log):
     out = {}
     ver = get(f"{DD}/api/versions.json")[0]
@@ -34,6 +37,10 @@ def from_ddragon(log):
             log(f"  [그림] Data Dragon {kind} 실패: {e!r}")
             continue
         for k, v in data.items():
+            if kind != "tft-champion" and v.get("name"):
+                for name in (v.get("id"), k.rsplit("/", 1)[-1]):
+                    if name:
+                        NAMES.setdefault(key(name), v["name"])
             img = (v.get("image") or {}).get("full")
             if not img:
                 continue
@@ -86,6 +93,7 @@ def resolve(raw_by_app, cached, log, max_age=86400):
     if not table:
         table = {}
         RANGES.clear()
+        NAMES.clear()
         for fn in (from_ddragon, from_cdragon):
             try:
                 for k, v in fn(log).items():
@@ -96,9 +104,14 @@ def resolve(raw_by_app, cached, log, max_age=86400):
             table = cached["table"]          # 둘 다 실패하면 예전 표를 그대로 써요
         if RANGES:
             ranges = dict(RANGES)
-        cached = {"at": now if table else 0, "table": table, "range": ranges}
+        names = dict(NAMES) or (cached or {}).get("names") or {}
+        cached = {"at": now if table else 0, "table": table, "range": ranges, "names": names}
     out, rng = {}, {}
+    ko = {}
+    names = (cached or {}).get("names") or {}
     for app_id, raw in raw_by_app.items():
+        if key(raw) in names:
+            ko[app_id] = names[key(raw)]
         cands = [raw, re.sub(r"Radiant$|_Radiant$", "", raw)]
         for c in cands:
             u = table.get(key(c))
@@ -107,6 +120,7 @@ def resolve(raw_by_app, cached, log, max_age=86400):
                 break
         if key(raw) in ranges:
             rng[app_id] = ranges[key(raw)]
+    resolve.ko = ko        # 공식 한국어 이름 (collect.py 가 꺼내 써요)
     return out, rng, cached
 
 

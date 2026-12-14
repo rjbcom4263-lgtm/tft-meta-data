@@ -201,7 +201,9 @@ def boards(store, nm):
             trs = []
             for t in p[3]:
                 tid, _ = nm.trait(t[0])
-                nm.raw.setdefault(tid, t[0])
+                # 단계가 바뀌는 시너지(인디 -> 떠오르는 별 -> 슈퍼스타)는 이름이 들어간 첫 단계 id로 이름·그림을 찾아요
+                if tid not in nm.raw or (tid.startswith("uq:") and tid[3:].replace(" ", "").lower() in t[0].lower()):
+                    nm.raw[tid] = t[0]
                 trs.append((tid, t[3], t[1], t[2]))
             augs = [bare(a) for a in (p[4] if len(p) > 4 else [])]
             out.append((p[0], p[1], us, trs, augs))
@@ -459,8 +461,24 @@ def build(store, meta, unit_key, assign_comp, comps, history, updated, images=No
     for q in meta.get("UQ", []):
         unit_traits[q[1]].add("uq:" + q[0])
         nm.names.setdefault("uq:" + q[0], q[0])
+        nm.raw.setdefault("uq:" + q[0], f"DA_{q[1]}19_UniqueTrait")   # 아직 게임에 안 나온 시너지도 공식 이름·그림 찾기
 
     pics = images(nm.raw) if images else {}
+    # 아이템·시너지 이름은 라이엇 공식 한국어 이름(Data Dragon)을 우선 써요 (챔피언은 공략 자료 이름 그대로)
+    unit_ids = set(meta.get("U", {}))
+    for app_id, ko in (pics.get("ko") or {}).items():
+        if ko and app_id not in unit_ids and not app_id.startswith("e:"):
+            nm.names[app_id] = ko
+    # 덱 이름에 있는 챔피언이 실제 그 덱에서 거의 안 쓰이면(30% 미만) 이름에서 빼요
+    ko_unit = {v[0]: k for k, v in meta.get("U", {}).items() if isinstance(v, list)}
+    for c in out_comps:
+        f = {u["u"]: u["f"] for u in c["units"]}
+        name = c["name"]
+        for ko, k in sorted(ko_unit.items(), key=lambda x: -len(x[0])):
+            if len(ko) >= 2 and ko in name and f.get(k, 0) < 0.3:
+                name = re.sub(r"\s+", " ", name.replace(ko, "")).strip()
+        if name != c["name"] and len(name) >= 2:
+            c["name_meta"], c["name"] = c["name"], name
     stats = {
         "v": 2, "updated": updated, "boards": n, "matches": len(store),
         "patch": meta["INFO"].get("patch", ""), "meta": meta["INFO"].get("ver", ""),
