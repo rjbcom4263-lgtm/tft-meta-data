@@ -516,16 +516,71 @@ function setBoard(next) {
 }
 
 // ---------- 화면: 더보기 ----------
+// ---------- 전체 메뉴 ----------
 function viewMore() {
-  setTitle("더보기");
-  return `<div class="sec">
-      <a class="kv" href="#/ladder"><span>랭킹표 (챌린저·그랜드마스터)</span><span>›</span></a>
-      <a class="kv" href="#/augs"><span>증강 티어</span><span>›</span></a>
-      <a class="kv" href="#/scan"><span>증강 고르기 도우미 (화면 읽기)</span><span>›</span></a>
-      <a class="kv" href="#/info"><span>자료 정보</span><span>›</span></a>
-    </div>
-    <h2>휴대폰 홈 화면에 추가</h2>
+  setTitle("메뉴");
+  const g = (title, items) => `<div class="mgrp"><h3>${title}</h3><div class="mgrid">${items.map(([href, label, hot, sub]) =>
+    `<a class="mitem" href="${href}"><span>${hot ? '<i class="hot">●</i>' : ""}${esc(label)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</a>`).join("")}</div></div>`;
+  return g("조합", [["#/comps", "덱 티어", 1, "MetaTFT 다이아 이상"], ["#/early", "초반 빌드업", 1, "스테이지별 초반 조합"], ["#/build", "덱 짜기", 0, "팀 코드 복사"]])
+    + g("통계", [["#/augs", "증강 등급", 1, "전체 증강 티어"], ["#/units", "챔피언", 0], ["#/items", "아이템", 0], ["#/traits", "시너지", 0], ["#/trend", "추세", 1, "뜨는 덱·지는 덱"]])
+    + g("도구", [["#/scan", "증강 고르기 도우미", 0, "화면 읽고 등급 띄우기"], ["#/ladder", "랭킹표", 0, "한국 챌린저·그마"]])
+    + g("정보", [["#/odds", "확률·시즌 정보", 1, "상점 확률·챔피언 수·해금"], ["#/info", "자료 정보", 0]])
+    + `<h2>휴대폰 홈 화면에 추가</h2>
     <div class="note">아이폰: 사파리 아래 공유 버튼 › <b>홈 화면에 추가</b><br>안드로이드: 크롬 오른쪽 위 ⋮ › <b>홈 화면에 추가</b> 또는 <b>앱 설치</b><br>그러면 앱처럼 전체 화면으로 열려요.</div>`;
+}
+
+// ---------- 추세: 최근 며칠 동안 픽률·평균 등수가 어떻게 바뀌었는지 ----------
+function viewTrend() {
+  setTitle("추세");
+  const rows = S.comps.filter((c) => (c.trend || []).length >= 3).map((c) => {
+    const t = c.trend, f = t[0], l = t[t.length - 1];
+    return {c, dp: l[1] - f[1], da: l[2] - f[2], days: t.length};
+  });
+  if (!rows.length) return `<div class="empty">추세 자료가 아직 없어요</div>`;
+  const mode = ui.trend || "up";
+  const sorted = rows.slice().sort(mode === "up" ? (x, y) => y.dp - x.dp : mode === "down" ? (x, y) => x.dp - y.dp : (x, y) => x.da - y.da);
+  const sign = (v, d) => (v > 0 ? "+" : "") + v.toFixed(d);
+  const list = sorted.slice(0, 15).map(({c, dp, da, days}) => `<a class="card" href="#/comp/${enc(c.id)}">
+      <div class="row">${tierBox(c.tier, "sm")}<div class="grow"><span class="name">${esc(c.name)}</span></div>
+        <span class="mut" style="text-align:right">픽 <b class="${dp >= 0 ? "up" : "dn"}">${sign(dp * 100, 1)}%p</b><br>평균 <b class="${da <= 0 ? "up" : "dn"}">${sign(da, 2)}</b></span></div>
+      ${spark(c.trend.map((x) => [x[0], x[1], x[2]]))}</a>`).join("");
+  return `<div class="bar">${chips([["up", "뜨는 덱"], ["down", "지는 덱"], ["better", "성적이 좋아진 덱"]], mode, "trend")}</div>
+    ${list}<div class="mut" style="text-align:center;padding:8px">MetaTFT 날짜별 자료 (최근 ${Math.max(...rows.map((r) => r.days))}일) · 처음 날과 마지막 날을 비교해요.</div>`;
+}
+
+// ---------- 초반 빌드업: 스테이지마다 많이 쓰는 초반 조합 ----------
+function viewEarly() {
+  setTitle("초반 빌드업");
+  const E = S.early;
+  if (!E || !E.s) return `<div class="empty">초반 빌드업 자료가 아직 없어요</div>`;
+  const stages = Object.keys(E.s);
+  const st = stages.includes(String(ui.early)) ? String(ui.early) : stages.includes("3") ? "3" : stages[0];
+  const next = E.s[String(+st + 1)] || [];
+  const card = (r, i) => `<div class="card" id="e${st}-${i}">
+      <div class="row" style="justify-content:space-between"><b>라운드 승률 ${pct(r.wr)}</b><span class="mut">최종 평균 ${r.avg.toFixed(2)}등 · 사용 ${pct(r.sh)}</span></div>
+      <div class="units">${r.u.map(([u, star]) => `<a href="#/unit/${enc(u)}">${unitIcon(u, {star: star >= 2 ? star : 0, name: true})}</a>`).join("")}</div>
+      ${r.nx && r.nx.length && next.length ? `<div class="mut">다음 스테이지로 이어지는 조합</div>${r.nx.map((j) => next[j] ? `<button class="nxt" data-early="${+st + 1}" data-ej="${j}">${next[j].u.slice(0, 5).map(([u]) => esc(nm(u).replace(/\s*\(.*\)/, ""))).join(" · ")} ›</button>` : "").join("")}` : ""}
+    </div>`;
+  return `<div class="bar">${chips(stages.map((k) => [k, `${k}스테이지`]), st, "early")}</div>
+    <div class="mut" style="margin:0 2px 8px">${st}스테이지에 상위권이 많이 쓰는 조합이에요. 라운드 승률이 높은 순서예요.</div>
+    ${E.s[st].map(card).join("")}
+    <div class="mut" style="text-align:center;padding:8px">MetaTFT 초반 조합 자료 · 표본 ${(E.n || 0).toLocaleString()}판</div>`;
+}
+
+// ---------- 확률·시즌 정보 ----------
+function viewOdds() {
+  setTitle("확률·시즌 정보");
+  const odds = M.ODDS || {}, copies = M.COPIES || {}, npool = M.NPOOL || {};
+  const head = [1, 2, 3, 4, 5].map((k) => `<th><span class="k${k}c">${k}코</span></th>`).join("");
+  const rows = Object.keys(odds).sort((a, b) => a - b).map((lv) => `<tr><td>${lv}</td>${odds[lv].map((v) => `<td class="${v ? "" : "mut"}">${v}%</td>`).join("")}</tr>`).join("");
+  const pool = [1, 2, 3, 4, 5].map((k) => `<tr><td><span class="k${k}c">${k}코</span></td><td>${copies[k] || "-"}장</td><td>${npool[k] || "-"}명</td><td>${copies[k] && npool[k] ? (copies[k] * npool[k]).toLocaleString() : "-"}장</td></tr>`).join("");
+  const lock = Object.entries(M.LOCK || {}).map(([u, how]) => `<div class="kv" style="align-items:center">${unitIcon(u)}<span class="grow" style="padding-left:10px">${esc(how)}</span></div>`).join("");
+  const info = M.INFO || {};
+  return `<div class="sec"><div class="kv"><span>패치</span><span>${esc(info.patch || S.patch || "")} ${info.date ? `· ${esc(info.date)}` : ""}</span></div>${info.next ? `<div class="mut" style="padding-top:6px">${esc(info.next)}</div>` : ""}</div>
+    <h2>레벨별 상점 확률</h2><div class="sec"><table class="t"><tr><th>레벨</th>${head}</tr>${rows}</table></div>
+    <h2>챔피언 수</h2><div class="sec"><table class="t"><tr><th>코스트</th><th>한 챔피언 장수</th><th>챔피언 종류</th><th>전체</th></tr>${pool}</table>
+      <div class="mut" style="margin-top:6px">3성 하나에 같은 챔피언 9장이 필요해요. 다른 사람이 들고 있는 만큼 덜 나와요.</div></div>
+    ${lock ? `<h2>해금 챔피언</h2><div class="sec">${lock}</div>` : ""}`;
 }
 
 async function viewLadder() {
@@ -767,12 +822,13 @@ async function route(keep) {
   const arg = rest.length ? decodeURIComponent(rest.join("/")) : undefined;
   const tab = {comp: "comps", unit: "units", item: "items", trait: "traits"}[page] || page;
   document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
-  const detail = ["comp", "unit", "item", "trait", "ladder", "augs", "info", "scan"].includes(page);
+  const detail = ["comp", "unit", "item", "trait", "ladder", "augs", "info", "scan", "trend", "early", "odds"].includes(page);
   $("#back").hidden = !detail;
   setTitle(APP_NAME);
   const views = {comps: viewComps, comp: viewComp, units: viewUnits, unit: viewUnit, items: viewItems, item: viewItem,
                  traits: viewTraits, trait: viewTrait, build: () => viewBuild(rest.length ? rest.join("/") : (board.length ? undefined : "")),
-                 more: viewMore, ladder: viewLadder, augs: viewAugs, info: viewInfo, scan: viewScan};
+                 more: viewMore, ladder: viewLadder, augs: viewAugs, info: viewInfo, scan: viewScan,
+                 trend: viewTrend, early: viewEarly, odds: viewOdds};
   const fn = views[page] || viewComps;
   render(await fn(arg), keep === true);
   const on = document.querySelector(".lvtabs .on");
@@ -783,13 +839,20 @@ async function route(keep) {
 document.addEventListener("click", (e) => {
   const ax = e.target.closest("[data-aexp]");
   if (ax) { ax.classList.toggle("open"); return; }
-  const el = e.target.closest("[data-atier],[data-lv],[data-ctab],[data-href],[data-tier],[data-cost],[data-kind],[data-uq],[data-toggle],[data-del],[data-add],[data-act]");
+  const el = e.target.closest("[data-trend],[data-early],[data-atier],[data-lv],[data-ctab],[data-href],[data-tier],[data-cost],[data-kind],[data-uq],[data-toggle],[data-del],[data-add],[data-act]");
   if (!el) return;
   const d = el.dataset;
   if (d.lv) { ui.compLv = d.lv; route(true); return; }
   if (d.ctab) { ui.compTab = d.ctab; route(true); return; }
   if (d.act === "pin") { localStorage.setItem("pin", pinned() === d.id ? "" : d.id); route(true); return; }
   if (d.href) { location.hash = d.href; return; }
+  if (d.trend !== undefined) { ui.trend = d.trend; render(viewTrend(), true); return; }
+  if (d.early !== undefined) {
+    ui.early = d.early; render(viewEarly());
+    const to = d.ej !== undefined && document.getElementById(`e${d.early}-${d.ej}`);
+    if (to) { to.scrollIntoView({block: "center"}); to.classList.add("flash"); }
+    return;
+  }
   if (d.atier !== undefined) { ui.augs.t = d.atier; render(viewAugs(), true); return; }
   if (d.tier !== undefined) { ui.comps.tier = d.tier; render(viewComps(), true); return; }
   if (d.cost !== undefined) { ui.units.cost = +d.cost; render(viewUnits(), true); return; }

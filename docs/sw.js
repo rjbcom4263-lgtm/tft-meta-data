@@ -1,5 +1,5 @@
 // 앱 화면은 저장해 두고(오프라인에서도 열림), 자료(json)는 항상 새로 받아 보고 안 되면 저장본을 써요.
-const CACHE = "tft-meta-v6";
+const CACHE = "tft-meta-v7";
 const IMG = "tft-img-v1";   // 챔피언·아이템 그림은 한 번 받으면 저장해 두고 다시 써요
 const SHELL = ["./", "index.html", "app.css", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));

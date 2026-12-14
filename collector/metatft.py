@@ -251,6 +251,8 @@ def convert(raw, nm, cost, assign_comp, comps, guide, dag, log):
             "carries": carries, "guide": {kk: d.get(kk, "") for kk in ("p", "pos", "nt")} if d else {},
             "guide_of": gname if d else "", "augs": augs,
             "score": round(avg, 3), "tier": tier_of(avg, pick),
+            "trend": [[str(t.get("day", ""))[:10], round(t.get("pick", 0), 4), round(t.get("avg", 0), 3)]
+                      for t in c.get("trends", []) if t.get("count", 0) >= 50][-10:],
         })
     if len(out) < 5:
         log(f"  [MetaTFT] 덱이 {len(out)}개뿐이라 쓰지 않아요")
@@ -324,3 +326,60 @@ def aug_tiers(meta_aug, log):
     out.sort(key=lambda a: "SABCD".index(a[0]) if a[0] in "SABCD" else 9)
     log(f"  [증강 등급] MetaTFT {len(out) - len(extra)}개 + 공략 자료에만 있는 {len(extra)}개")
     return out
+
+
+EARLY = "https://api.metatft.com/tft-early-comps/comps_overview"
+
+
+def early(unit_key, set_name, log, top=12):
+    """초반 빌드업: 스테이지(2~5)마다 많이 쓰는 초반 조합과 라운드 승률·최종 평균 등수.
+    -> {"n": 표본, "s": {"2": [{"u": [[유닛, 별]], "wr": 라운드 승률, "avg": 최종 평균, "sh": 비율, "nx": [다음 스테이지 조합 번호]}]}}"""
+    try:
+        d = get(EARLY)
+        if d.get("tft_set") and d["tft_set"] != set_name:
+            return None
+        out = {}
+        keep = {}      # 스테이지 -> {원래 번호: 새 번호}
+        stages = sorted(d.get("comps_overview", {}), key=lambda k: int(k.split("-")[1]))
+        raw = {}
+        for sk in stages:
+            st = d["comps_overview"][sk]
+            total = max((st.get("stats") or {}).get("matchup_count", 0), 1)
+            rows = []
+            for i, c in enumerate(st.get("comps", [])):
+                cs = c.get("stats") or {}
+                n = cs.get("matchup_count", 0)
+                if n / total < 0.01:
+                    continue
+                us = []
+                for api, stars in (c.get("units") or {}).items():
+                    u = unit_key(api)
+                    if not u or api not in (c.get("name") or "").split(","):
+                        continue
+                    best = max(stars.items(), key=lambda x: x[1].get("matchup_count", 0), default=("1-star", {}))
+                    us.append([u, int(str(best[0]).split("-")[0] or 1)])
+                if len(us) < 2:
+                    continue
+                rows.append((i, {"u": us, "wr": round(cs.get("matchup_winrate", 0), 3),
+                                 "avg": round(cs.get("final_place_avg", 0), 2), "sh": round(n / total, 4),
+                                 "hp": round(cs.get("matchup_avg_hp_delta", 0), 1), "_f": c.get("forwards_links") or []}))
+            rows.sort(key=lambda x: -x[1]["wr"])
+            rows = sorted(rows, key=lambda x: -x[1]["sh"])[:top]
+            rows.sort(key=lambda x: -x[1]["wr"])
+            keep[sk] = {i: j for j, (i, _) in enumerate(rows)}
+            raw[sk] = rows
+        for a, sk in enumerate(stages):
+            nxt = keep.get(stages[a + 1]) if a + 1 < len(stages) else None
+            lst = []
+            for _, r in raw[sk]:
+                f = r.pop("_f")
+                r["nx"] = [nxt[i] for i, _ in sorted(enumerate(f), key=lambda x: -x[1]) if i in nxt][:2] if nxt else []
+                lst.append(r)
+            out[sk.split("-")[1]] = lst
+        if not any(out.values()):
+            return None
+        log(f"  [MetaTFT] 초반 빌드업: " + ", ".join(f"{k}스테이지 {len(v)}개" for k, v in out.items()))
+        return {"n": d.get("sampleSize", 0), "s": out}
+    except Exception as e:  # noqa: BLE001
+        log(f"  [MetaTFT] 초반 빌드업을 받지 못했어요: {e!r}")
+        return None
