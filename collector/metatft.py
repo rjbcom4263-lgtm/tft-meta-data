@@ -286,3 +286,41 @@ def name_comps(out, names):
         r["name"] = name
         r.pop("guide_of", None)
     return out
+
+
+def aug_tiers(meta_aug, log):
+    """MetaTFT 증강 등급표(전문가 등급, 매일 갱신)를 앱 모양 [[등급, 구분, 이름, 설명]] 으로.
+    공식 한국어 이름·설명은 Data Dragon. 우리 공략 자료에만 있는 증강(이름이 달라 못 맞춘 것)은 그대로 둬요."""
+    try:
+        d = get("https://api-hc.metatft.com/tft-stat-api/augments_tiers")
+        tl = d["content"]["content"]["tierList"]
+        ver = get(f"{DD}/api/versions.json")[0]
+        ko = get(f"{DD}/cdn/{ver}/data/ko_KR/tft-augments.json").get("data", {})
+    except Exception as e:  # noqa: BLE001
+        log(f"  [증강 등급] MetaTFT 등급표를 받지 못했어요: {e!r}")
+        return None
+    from images import clean_desc
+    ko = {k.rsplit("/", 1)[-1]: v for k, v in ko.items()}
+    ours = {a[2]: a for a in meta_aug or []}
+    out, seen = [], set()
+    for t in tl:
+        label = str(t.get("label", "")).strip()[:1].upper()
+        if label not in "SABCD" or not label:
+            continue
+        for x in t.get("content", []):
+            v = ko.get(x.get("id"))
+            name = (v or {}).get("name", "").strip()
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            mine = ours.get(name)
+            desc = mine[3] if mine else clean_desc(v.get("description"))
+            out.append([label, mine[1] if mine else 0, name, desc])
+    if len(out) < 50:
+        log(f"  [증강 등급] 등급표가 {len(out)}개뿐이라 쓰지 않아요")
+        return None
+    extra = [a for n, a in ours.items() if n not in seen]
+    out += extra
+    out.sort(key=lambda a: "SABCD".index(a[0]) if a[0] in "SABCD" else 9)
+    log(f"  [증강 등급] MetaTFT {len(out) - len(extra)}개 + 공략 자료에만 있는 {len(extra)}개")
+    return out

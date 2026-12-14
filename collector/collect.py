@@ -432,6 +432,11 @@ def write_insights(meta, store, comps, updated=None):
             mt = metatft.fetch(os.environ.get("TFT_SET", "TFTSet19"), log)
         st2, history = insights.build(store, meta, lambda c: unit_key(umap, c), assign_comp, comps,
                                       history, updated, images=images, mt=mt, log=log)
+        if os.environ.get("METATFT", "1") != "0":
+            import metatft
+            at = metatft.aug_tiers(meta.get("AUG", []), log)
+            if at:
+                st2["aug_tiers"], st2["aug_src"] = at, "metatft"
         write_json(os.path.join(DOCS, "stats2.json"), st2)
         try:
             import teamcode
