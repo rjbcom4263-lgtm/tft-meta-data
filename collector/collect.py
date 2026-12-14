@@ -107,7 +107,8 @@ def nz(s):
 
 
 def strip(s):
-    s = re.sub(r"^TFT\d*_?(Item_|Augment_)?", "", str(s or ""), flags=re.I)
+    # TFT19_Vayne, TFT_Item_X, Set19_X 처럼 앞에 붙은 것과, DA_KSante19 처럼 세트 번호가 붙은 것 모두 떼요
+    s = re.sub(r"^(TFT\d*|DA)_?(Item_|Augment_)?", "", str(s or ""), flags=re.I)
     return re.sub(r"^Set\d+_", "", s, flags=re.I)
 
 
@@ -127,7 +128,13 @@ def load_meta():
 
 
 def unit_key(umap, cid):
-    return umap.get(nz(strip(cid)))
+    base = strip(cid)
+    nodigit = re.sub(r"\d+", "", base).strip("_")   # Akali_TrueDamage19 -> Akali_TrueDamage, 19_Ahri -> Ahri
+    for cand in (base, nodigit, nodigit.split("_")[0]):  # Seraphine19_Indie -> Seraphine
+        k = umap.get(nz(cand))
+        if k:
+            return k
+    return None
 
 
 # ---------- 파일 ----------
