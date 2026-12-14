@@ -8,6 +8,7 @@ docs/stats.json (메타 통계와 랭킹표)을 만들어요.
 - 개인용 키 한도(1초 20번, 2분 100번)보다 조금 낮게 천천히 불러요.
 - 외부 라이브러리 없이 파이썬 3.9 이상 기본 기능만 써요.
 """
+import datetime
 import gzip
 import json
 import os
@@ -377,10 +378,28 @@ def aggregate(store, umap, comps):
     return out
 
 
+def fresh_enough(hours=5.5):
+    """docs/stats.json 이 최근에 만들어졌으면 True."""
+    try:
+        with open(os.path.join(ROOT, "docs", "stats.json"), encoding="utf-8") as f:
+            up = json.load(f).get("updated", "")
+        t = datetime.datetime.fromisoformat(up.replace("Z", "+00:00"))
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=datetime.timezone.utc)
+        return (datetime.datetime.now(datetime.timezone.utc) - t).total_seconds() < hours * 3600
+    except Exception:
+        return False
+
+
 def main():
     if not KEY:
-        log("RIOT_API_KEY 가 비어 있어요. GitHub 저장소 Settings > Secrets and variables > Actions 에 넣어 주세요.")
-        return 2
+        # 키가 아직 없으면 실패(빨간 X) 대신 조용히 끝내요. 키를 넣으면 다음 정각 실행부터 모아요.
+        log("RIOT_API_KEY 가 아직 없어요. 저장소 Settings > Secrets and variables > Actions 에 넣으면 다음 실행부터 모아요.")
+        print("::notice::RIOT_API_KEY 가 아직 없어서 이번에는 건너뛰었어요.")
+        return 0
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and fresh_enough():
+        log("통계가 6시간 안에 갱신돼서 이번 정각 실행은 건너뛰어요.")
+        return 0
     meta, umap, comps = load_meta()
     cache = read_json(os.path.join(DATA, "cache.json"), {})
     store = read_json(os.path.join(DATA, "matches.json.gz"), [])

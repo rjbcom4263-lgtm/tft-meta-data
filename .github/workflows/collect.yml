@@ -2,7 +2,7 @@ name: TFT 자료 모으기
 
 on:
   schedule:
-    - cron: "17 */6 * * *"   # 6시간마다 (한국 시간 02:17, 08:17, 14:17, 20:17)
+    - cron: "17 * * * *"     # 매시 17분에 확인해요. 통계가 6시간 안에 갱신됐으면 바로 끝나요
   workflow_dispatch: {}       # Actions 화면에서 "Run workflow"로 바로 돌릴 수 있어요
 
 permissions:
