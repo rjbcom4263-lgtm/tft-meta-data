@@ -52,8 +52,18 @@ public class ScreenWatch extends AccessibilityService {
     /** 설정의 접근성 목록에서 켜져 있는지 */
     static boolean enabled(Context c) {
         if (instance != null) return true;
-        String s = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        return s != null && s.contains(c.getPackageName() + "/");
+        try {
+            android.view.accessibility.AccessibilityManager am =
+                    (android.view.accessibility.AccessibilityManager) c.getSystemService(ACCESSIBILITY_SERVICE);
+            if (am != null)
+                for (android.accessibilityservice.AccessibilityServiceInfo i :
+                        am.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK))
+                    if (i.getId() != null && i.getId().startsWith(c.getPackageName() + "/")) return true;
+        } catch (Throwable ignored) { }
+        try {
+            String s = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            return s != null && s.contains(c.getPackageName() + "/");
+        } catch (Throwable t) { return false; }
     }
 
     static int seconds(Context c) {
@@ -82,9 +92,21 @@ public class ScreenWatch extends AccessibilityService {
         fg = pkg;
     }
 
+    private java.util.Set<String> keyboards;
+
+    /** 키보드 앱인지 (설정값을 직접 읽으면 안드로이드 14부터 막혀서, 키보드 목록 API로 확인해요) */
     private boolean isKeyboard(String pkg) {
-        String ims = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_INPUT_METHODS);
-        return ims != null && ims.contains(pkg + "/");
+        if (keyboards == null) {
+            java.util.Set<String> ks = new java.util.HashSet<>();
+            try {
+                android.view.inputmethod.InputMethodManager imm =
+                        (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null)
+                    for (android.view.inputmethod.InputMethodInfo i : imm.getInputMethodList()) ks.add(i.getPackageName());
+            } catch (Throwable ignored) { }
+            keyboards = ks;
+        }
+        return keyboards.contains(pkg) || pkg.contains("inputmethod") || pkg.contains("keyboard");
     }
 
     static boolean isTft(String pkg) {
