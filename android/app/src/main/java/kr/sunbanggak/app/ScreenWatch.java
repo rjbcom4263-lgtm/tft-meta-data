@@ -44,6 +44,9 @@ public class ScreenWatch extends AccessibilityService {
     private boolean onAug;
     private float[] cards;            // 카드(리롤 버튼) 가로 위치
     private float goldY;              // 리롤 버튼 세로 위치 (화면 높이 비율)
+    private float[] lastCards;        // 지난번 증강 화면의 카드 자리 (리롤을 다 써서 금색이 없을 때 쓰려고)
+    private float lastGoldY;
+    private int lastW, lastH;
     private int miss;
     private int[] sig, pending;       // 카드 그림 자리의 밝기 (리롤로 바뀌었는지 보기)
     private int reads;                // 같은 화면에서 글자 읽기를 몇 번 했는지
@@ -340,8 +343,15 @@ public class ScreenWatch extends AccessibilityService {
                         float[] c = {cand[i], cand[j], cand[l]};
                         if (darkShare(b, c) < 0.7f) continue;
                         goldY = yf;
+                        lastCards = c; lastGoldY = yf; lastW = W; lastH = H;
                         return c;
                     }
+        }
+        // 금색 버튼이 하나도 없어도(리롤을 다 씀) 지난번 자리에 버튼과 어두운 카드가 그대로면 증강 화면이에요
+        if (lastCards != null && lastW == W && lastH == H
+                && buttonsAt(b, lastCards, lastGoldY) && darkShare(b, lastCards) >= 0.75f) {
+            goldY = lastGoldY;
+            return lastCards.clone();
         }
         return null;
     }
@@ -361,20 +371,40 @@ public class ScreenWatch extends AccessibilityService {
 
     /** 이미 찾은 자리에 리롤 버튼 3개와 어두운 카드가 그대로 있는지 (등급 딱지가 옆에 떠도 괜찮게 그 자리만 봐요) */
     private boolean still(Bitmap b) {
+        return cards != null && buttonsAt(b, cards, goldY) && darkShare(b, cards) >= 0.6f;
+    }
+
+    /** 리롤을 다 쓴 버튼: 어두운 회청색 (예: 29,35,40) */
+    private static boolean usedButton(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, bl = c & 255;
+        int mx = Math.max(r, Math.max(g, bl)), mn = Math.min(r, Math.min(g, bl));
+        return mx < 75 && mn > 10 && bl >= r && mx - mn < 25;
+    }
+
+    /** 세 카드 아래 모두 리롤 버튼(금색이든, 다 써서 회색이든)이 있는지. gy는 버튼 윗부분이라 조금 아래까지 봐요. */
+    private static boolean buttonsAt(Bitmap b, float[] cards, float gy) {
         int W = b.getWidth(), H = b.getHeight();
-        if (cards == null || W < H) return false;
-        int r = Math.round(H * 0.02f), golds = 0;
+        if (W < H) return false;
+        int r = Math.round(H * 0.02f);
         for (float cx : cards) {
-            boolean g = false;
-            for (int dy = -2; dy <= 2 && !g; dy++) {
-                int y = Math.round(H * (goldY + 0.01f * dy));
-                for (int x = Math.round(cx) - r; x <= cx + r && !g; x += 2)
-                    if (x >= 0 && x < W && y >= 0 && y < H && gold(b.getPixel(x, y))) g = true;
+            boolean seen = false;
+            for (int k = -1; k <= 7 && !seen; k++) {
+                int y = Math.round(H * (gy + 0.01f * k));
+                if (y < 0 || y >= H) continue;
+                int g = 0, u = 0, all = 0;
+                for (int j = -2; j <= 2; j++) {
+                    int x = Math.round(cx + r * j / 2f);
+                    if (x < 0 || x >= W) continue;
+                    all++;
+                    int c = b.getPixel(x, y);
+                    if (gold(c)) g++;
+                    else if (usedButton(c)) u++;
+                }
+                seen = g > 0 || (all > 0 && u == all);   // 금색이 보이거나, 다 쓴 버튼 색으로 꽉 차 있으면
             }
-            if (g) golds++;
+            if (!seen) return false;
         }
-        // 리롤을 쓴 카드는 버튼이 회색이 될 수 있어서, 금색 버튼이 하나라도 있고 카드가 그대로면 같은 화면으로 봐요
-        return golds >= 1 && darkShare(b, cards) >= 0.6f;
+        return true;
     }
 
     /** 카드 그림 자리(카드마다 6x6점)의 밝기 */
