@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 앞에 있는 앱이 바뀌는 것만 알고(창 내용은 안 읽어요), 화면 한 장 찍기만 써요 -->
+<!-- 맨 앞 앱이 TFT인지만 확인하고(앱 이름만 봐요), TFT일 때 화면 한 장 찍기만 써요 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows"
     android:notificationTimeout="300"
-    android:canRetrieveWindowContent="false"
+    android:canRetrieveWindowContent="true"
     android:canTakeScreenshot="true"
     android:description="@string/watch_desc" />

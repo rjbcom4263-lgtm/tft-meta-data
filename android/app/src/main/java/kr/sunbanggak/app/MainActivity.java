@@ -160,8 +160,16 @@ public class MainActivity extends Activity {
             autoBtn.setText("켜는 방법");
             return;
         }
+        if (ScreenWatch.instance == null) {
+            autoText.setText("증강 자동 인식: 설정은 켜져 있는데 연결이 안 됐어요 · 접근성에서 껐다가 다시 켜 주세요");
+            autoText.setTextColor(0xFFFF9F43);
+            autoBtn.setText("접근성 열기");
+            autoBtn.setOnClickListener(x -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+            return;
+        }
+        autoBtn.setOnClickListener(this::onAuto);
         int sec = ScreenWatch.seconds(this);
-        autoText.setText(sec > 0 ? "증강 자동 인식: 켜짐 · TFT 중에 " + sec + "초마다 확인해요"
+        autoText.setText(sec > 0 ? "증강 자동 인식: 켜짐 · TFT 중에 " + sec + "초마다 확인해요 (상태는 알림창에)"
                 : "증강 자동 인식: 쉬는 중 · 버튼을 길게 누를 때만 읽어요 (화면 공유 없이)");
         autoText.setTextColor(sec > 0 ? 0xFF7BD389 : 0xFF9AA1B0);
         autoBtn.setText(sec > 0 ? "간격 " + sec + "초" : "쉬는 중");

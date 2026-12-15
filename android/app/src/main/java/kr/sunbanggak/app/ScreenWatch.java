@@ -11,6 +11,8 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -68,12 +70,11 @@ public class ScreenWatch extends AccessibilityService {
     public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e == null || e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.getPackageName() == null) return;
         String pkg = e.getPackageName().toString();
-        // 내 창(버튼·딱지), 알림창, 키보드는 "앞에 있는 앱"으로 치지 않아요
+        // 내 창(버튼·딱지), 알림창, 키보드, 게임 위에 뜨는 작은 창(게임 부스터 등)은 "앞에 있는 앱"으로 치지 않아요
         if (pkg.equals(getPackageName()) || pkg.equals("com.android.systemui") || isKeyboard(pkg)) return;
-        if (!pkg.equals(fg)) {
-            fg = pkg;
-            update();
-        }
+        CharSequence cls = e.getClassName();
+        if (!isTft(pkg) && (cls == null || !cls.toString().contains("Activity"))) return;
+        fg = pkg;
     }
 
     private boolean isKeyboard(String pkg) {
@@ -82,12 +83,27 @@ public class ScreenWatch extends AccessibilityService {
     }
 
     static boolean isTft(String pkg) {
-        return pkg != null && pkg.startsWith("com.riotgames.league.teamfighttactics");
+        return pkg != null && pkg.contains("teamfighttactics");
     }
 
-    /** 자동 확인을 돌릴지 다시 정해요 (앱 바뀜, 버튼 켜고 끔, 설정 바뀜). */
+    /** 지금 맨 앞 앱: 화면의 앱 창 목록에서 직접 확인하고, 못 하면 마지막으로 바뀐 앱 */
+    private String frontApp() {
+        try {
+            for (AccessibilityWindowInfo w : getWindows()) {
+                if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                if (!w.isActive() && !w.isFocused()) continue;
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r == null) continue;
+                CharSequence p = r.getPackageName();
+                if (p != null && !p.toString().equals(getPackageName())) return p.toString();
+            }
+        } catch (Exception ignored) { }
+        return fg;
+    }
+
+    /** 버튼이 켜져 있고 자동 인식을 쓰는 동안 계속 돌아요. TFT가 앞에 없으면 화면은 찍지 않아요. */
     void update() {
-        boolean want = available() && isTft(fg) && OverlayService.instance != null && seconds(this) > 0;
+        boolean want = available() && OverlayService.instance != null && seconds(this) > 0;
         if (want && !loop) {
             loop = true;
             main.postDelayed(tick, 1000);
@@ -96,19 +112,46 @@ public class ScreenWatch extends AccessibilityService {
             main.removeCallbacks(tick);
             leave();
         }
+        if (!want && OverlayService.instance != null)
+            OverlayService.instance.setAutoStatus(seconds(this) > 0 ? "" : "증강 자동 인식: 쉬는 중 · 길게 누르면 읽어요");
     }
 
     static void refresh() {
         if (instance != null) instance.main.post(instance::update);
     }
 
+    private int found, fails;
+
+    private void status(String s) {
+        OverlayService o = OverlayService.instance;
+        if (o != null) o.setAutoStatus(s);
+    }
+
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
             if (!loop) return;
+            int sec = Math.max(1, seconds(ScreenWatch.this));
+            String front = frontApp();
+            if (!isTft(front)) {
+                if (onAug) leave();
+                status("증강 자동 인식: TFT를 기다리는 중" + (front == null || front.isEmpty() ? "" : " (지금 앞: " + front + ")"));
+                main.postDelayed(this, Math.max(3, sec) * 1000L);
+                return;
+            }
             OverlayService o = OverlayService.instance;
-            if (o != null && !o.busyForAuto()) shot(bmp -> bg.execute(() -> analyze(bmp)));
-            main.postDelayed(this, onAug ? 900 : Math.max(1, seconds(ScreenWatch.this)) * 1000L);
+            if (o != null && !o.busyForAuto()) shot(bmp -> {
+                if (bmp == null) {
+                    fails++;
+                    status("증강 자동 인식: 화면을 찍지 못했어요 (" + fails + "번)");
+                    return;
+                }
+                fails = 0;
+                bg.execute(() -> analyze(bmp));
+            });
+            if (fails == 0) status("증강 자동 인식: TFT 확인 중 · " + sec + "초마다" + (onAug ? " · 증강 화면!" : "")
+                    + (found > 0 ? " · 찾은 증강 화면 " + found + "번" : ""));
+            main.postDelayed(this, onAug ? 900 : sec * 1000L);
         }
     };
 
@@ -151,6 +194,7 @@ public class ScreenWatch extends AccessibilityService {
             if (!onAug) {
                 float[] found = detect(b);
                 if (found != null) {
+                    this.found++;
                     onAug = true;
                     cards = found;
                     miss = 0;
@@ -177,7 +221,7 @@ public class ScreenWatch extends AccessibilityService {
                         main.post(() -> {
                             OverlayService o = OverlayService.instance;
                             if (o == null) { b.recycle(); return; }
-                            o.autoRead(b, found -> { if (!found) bg.execute(() -> sig = null); });
+                            o.autoRead(b, ok -> { if (!ok) bg.execute(() -> sig = null); });
                         });
                     }
                 }
@@ -262,7 +306,7 @@ public class ScreenWatch extends AccessibilityService {
     private boolean still(Bitmap b) {
         int W = b.getWidth(), H = b.getHeight();
         if (cards == null || W < H) return false;
-        int r = Math.round(H * 0.02f);
+        int r = Math.round(H * 0.02f), golds = 0;
         for (float cx : cards) {
             boolean g = false;
             for (int dy = -2; dy <= 2 && !g; dy++) {
@@ -270,9 +314,10 @@ public class ScreenWatch extends AccessibilityService {
                 for (int x = Math.round(cx) - r; x <= cx + r && !g; x += 2)
                     if (x >= 0 && x < W && y >= 0 && y < H && gold(b.getPixel(x, y))) g = true;
             }
-            if (!g) return false;
+            if (g) golds++;
         }
-        return darkShare(b, cards) >= 0.6f;
+        // 리롤을 쓴 카드는 버튼이 회색이 될 수 있어서, 금색 버튼이 하나라도 있고 카드가 그대로면 같은 화면으로 봐요
+        return golds >= 1 && darkShare(b, cards) >= 0.6f;
     }
 
     /** 카드 그림 자리(카드마다 6x6점)의 밝기 */

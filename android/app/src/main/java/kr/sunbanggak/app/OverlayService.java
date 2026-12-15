@@ -111,7 +111,10 @@ public class OverlayService extends Service {
         return START_STICKY;
     }
 
-    private void startAsForeground(boolean projection) {
+    private boolean proj;
+    private String autoStatus = "";
+
+    private Notification buildNotification() {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(CH, "게임 위 버튼", NotificationManager.IMPORTANCE_MIN);
@@ -123,13 +126,32 @@ public class OverlayService extends Service {
         PendingIntent openApp = PendingIntent.getActivity(this, 2, new Intent(this, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder nb = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH) : new Notification.Builder(this);
-        Notification n = nb.setSmallIcon(R.drawable.ic_notify)
+        String text = !autoStatus.isEmpty() ? autoStatus
+                : proj ? "증강 고를 때 버튼을 길게 누르면 등급을 띄워요" : "버튼을 화면 아래 × 로 끌어 놓으면 꺼져요";
+        return nb.setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle("순방각 버튼이 켜져 있어요")
-                .setContentText(projection ? "증강 고를 때 버튼을 길게 누르면 등급을 띄워요" : "버튼을 화면 아래 × 로 끌어 놓으면 꺼져요")
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(openApp)
                 .addAction(new Notification.Action.Builder(null, "끄기", stop).build())
                 .setOngoing(true)
+                .setOnlyAlertOnce(true)
                 .build();
+    }
+
+    /** 증강 자동 인식 상태를 알림에 보여 줘요 (안 될 때 원인 찾기용) */
+    void setAutoStatus(String s) {
+        if (s == null) s = "";
+        if (s.equals(autoStatus)) return;
+        autoStatus = s;
+        try {
+            ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(1, buildNotification());
+        } catch (Exception ignored) { }
+    }
+
+    private void startAsForeground(boolean projection) {
+        proj = projection;
+        Notification n = buildNotification();
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
                     | (projection ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0));
@@ -398,6 +420,8 @@ public class OverlayService extends Service {
             }), 120);
             return;
         }
+        if (ScreenWatch.available() && ScreenWatch.enabled(this) && ScreenWatch.instance == null)
+            toast("증강 자동 인식이 연결되지 않았어요. 접근성에서 껐다가 다시 켜 주세요");
         if (reader == null || !reader.ready()) {
             Intent i = new Intent(this, CaptureActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
             try {
