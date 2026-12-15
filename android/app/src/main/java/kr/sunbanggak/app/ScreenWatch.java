@@ -31,7 +31,7 @@ import java.util.function.Consumer;
 public class ScreenWatch extends AccessibilityService {
     static ScreenWatch instance;
     static final String PREF_SEC = "autoSec";     // 확인 간격(초). 0이면 자동 인식 끔
-    static final int DEFAULT_SEC = 3;
+    static final int DEFAULT_SEC = 1;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
@@ -71,7 +71,11 @@ public class ScreenWatch extends AccessibilityService {
     }
 
     static int seconds(Context c) {
-        return c.getSharedPreferences("overlay", MODE_PRIVATE).getInt(PREF_SEC, DEFAULT_SEC);
+        SharedPreferences p = c.getSharedPreferences("overlay", MODE_PRIVATE);
+        if (p.getInt("autoSecV", 0) < 2) {               // 예전 기본값(3초)에서 1초로 바꿨어요
+            p.edit().putInt("autoSecV", 2).putInt(PREF_SEC, p.getInt(PREF_SEC, DEFAULT_SEC) == 0 ? 0 : DEFAULT_SEC).apply();
+        }
+        return p.getInt(PREF_SEC, DEFAULT_SEC);
     }
 
     @Override
@@ -134,7 +138,7 @@ public class ScreenWatch extends AccessibilityService {
 
     /** 버튼이 켜져 있고 자동 인식을 쓰는 동안 계속 돌아요. TFT가 앞에 없으면 화면은 찍지 않아요. */
     void update() {
-        boolean want = available() && OverlayService.instance != null && seconds(this) > 0;
+        boolean want = available() && seconds(this) > 0;   // 떠 있는 버튼이 없어도 돌아요
         if (want && !loop) {
             loop = true;
             main.postDelayed(tick, 1000);
@@ -152,6 +156,20 @@ public class ScreenWatch extends AccessibilityService {
     }
 
     private int found, fails;
+    private long notTftSince, startedAt;
+
+    /** 버튼이 꺼져 있으면 등급 딱지만 띄울 수 있게 순방각을 조용히 켜요 */
+    private void startQuiet() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - startedAt < 10000) return;            // 막 켰으면 기다려요
+        startedAt = now;
+        android.content.Intent i = new android.content.Intent(this, OverlayService.class).setAction(OverlayService.QUIET);
+        try {
+            startForegroundService(i);
+        } catch (Throwable t) {
+            try { startService(i); } catch (Throwable t2) { Crash.save(this, "자동 인식 시작", t2); }
+        }
+    }
 
     private void status(String s) {
         OverlayService o = OverlayService.instance;
@@ -171,14 +189,25 @@ public class ScreenWatch extends AccessibilityService {
         private void step() {
             int sec = Math.max(1, seconds(ScreenWatch.this));
             String front = frontApp();
+            long now = android.os.SystemClock.uptimeMillis();
             if (!isTft(front)) {
                 if (onAug) leave();
+                if (notTftSince == 0) notTftSince = now;
+                // 버튼 없이 켰던 순방각은 TFT를 1분 넘게 안 하면 꺼요 (배터리)
+                if (now - notTftSince > 60000 && OverlayService.quietRunning() && !OverlayService.instance.busyForAuto())
+                    OverlayService.instance.stopSelf();
                 status("증강 자동 인식: TFT를 기다리는 중" + (front == null || front.isEmpty() ? "" : " (지금 앞: " + front + ")"));
                 main.postDelayed(this, Math.max(3, sec) * 1000L);
                 return;
             }
+            notTftSince = 0;
             OverlayService o = OverlayService.instance;
-            if (o != null && o.busyForAuto()) {
+            if (o == null) {
+                startQuiet();
+                main.postDelayed(this, 1500);
+                return;
+            }
+            if (o.busyForAuto()) {
                 status("증강 자동 인식: 잠깐 쉬는 중 (순방각 창이 열려 있거나 읽는 중이에요)");
                 main.postDelayed(this, sec * 1000L);
                 return;
@@ -195,7 +224,7 @@ public class ScreenWatch extends AccessibilityService {
             });
             if (fails == 0) status("증강 자동 인식: TFT 확인 중 · " + sec + "초마다" + (onAug ? " · 증강 화면!" : "")
                     + (found > 0 ? " · 찾은 증강 화면 " + found + "번" : ""));
-            main.postDelayed(this, onAug ? 900 : sec * 1000L);
+            main.postDelayed(this, onAug ? 500 : sec * 1000L);
         }
     };
 
@@ -258,6 +287,16 @@ public class ScreenWatch extends AccessibilityService {
                     reads = 0;
                     sig = null;
                     pending = signature(b, cards);
+                    // 바로 한 번 읽어요 (카드가 아직 넘어가는 중이었으면 다음 확인에서 바뀐 걸 보고 다시 읽어요)
+                    reads = 1;
+                    sig = pending;
+                    pending = null;
+                    keep = true;
+                    main.post(() -> {
+                        OverlayService o = OverlayService.instance;
+                        if (o == null) { b.recycle(); return; }
+                        o.autoRead(b, ok -> { if (!ok) later(() -> sig = null); });
+                    });
                 }
                 return;
             }

@@ -57,6 +57,13 @@ public class OverlayService extends Service {
     private static final String CH = "overlay";
     private static final String STOP = "kr.sunbanggak.app.STOP";
     static final String CONSENT = "kr.sunbanggak.app.CONSENT";
+    /** 증강 자동 인식이 버튼 없이 켤 때: 떠 있는 버튼은 숨기고 등급 딱지만 띄워요 */
+    static final String QUIET = "kr.sunbanggak.app.QUIET";
+    private boolean quiet;
+
+    /** 떠 있는 버튼이 화면에 켜져 있는지 (버튼 없이 자동 인식만 도는 중이면 false) */
+    static boolean shown() { return running && instance != null && !instance.quiet; }
+    static boolean quietRunning() { return running && instance != null && instance.quiet; }
     static final String DENIED = "kr.sunbanggak.app.DENIED";
 
     private WindowManager wm;
@@ -89,7 +96,7 @@ public class OverlayService extends Service {
         running = true;
         instance = this;
         prefs = getSharedPreferences("overlay", MODE_PRIVATE);
-        startAsForeground(false);
+        try { startAsForeground(false); } catch (Throwable t) { Crash.save(this, "알림 띄우기", t); }
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         addBubble();
         ScreenWatch.refresh();
@@ -102,6 +109,19 @@ public class OverlayService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (QUIET.equals(act)) {
+            // 자동 인식이 켰어요: 버튼을 이미 켜 둔 상태면 그대로, 아니면 버튼을 숨겨요
+            if (!buttonWanted) setQuiet(true);
+            ensurePanel();                 // 웹 화면을 미리 띄워 두면 등급이 빨리 떠요
+        } else if (intent != null && act == null) {
+            buttonWanted = true;
+            prefs.edit().putBoolean("btn", true).apply();
+            setQuiet(false);
+        } else if (intent == null) {
+            // 시스템이 다시 살렸을 때: 버튼을 켜 둔 적이 없으면 숨긴 채로
+            buttonWanted = prefs.getBoolean("btn", false);
+            setQuiet(!buttonWanted);
+        }
         if (CONSENT.equals(act)) {
             onConsent(intent.getIntExtra("code", 0), intent.getParcelableExtra("data"));
         } else if (DENIED.equals(act)) {
@@ -110,6 +130,16 @@ public class OverlayService extends Service {
             toast("화면 읽기를 허락해야 증강 등급을 띄울 수 있어요");
         }
         return START_STICKY;
+    }
+
+    private boolean buttonWanted;     // 사용자가 버튼을 켰는지
+
+    private void setQuiet(boolean q) {
+        quiet = q;
+        if (bubble != null) bubble.setVisibility(q || open ? View.GONE : View.VISIBLE);
+        if (q) hideTip();
+        try { ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(1, buildNotification()); } catch (Exception ignored) { }
+        MainActivity.poke();
     }
 
     private boolean proj;
@@ -130,7 +160,7 @@ public class OverlayService extends Service {
         String text = !autoStatus.isEmpty() ? autoStatus
                 : proj ? "증강 고를 때 버튼을 길게 누르면 등급을 띄워요" : "버튼을 화면 아래 × 로 끌어 놓으면 꺼져요";
         return nb.setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle("순방각 버튼이 켜져 있어요")
+                .setContentTitle(quiet ? "순방각 증강 자동 인식 중" : "순방각 버튼이 켜져 있어요")
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(openApp)
@@ -263,7 +293,7 @@ public class OverlayService extends Service {
     /** 처음 세 번은 버튼 옆에 "길게 누르면 증강 등급" 안내를 잠깐 보여 줘요. */
     private void showTip() {
         int n = prefs.getInt("tips", 0);
-        if (n >= 3 || bubble == null || bubble.getParent() == null) return;
+        if (n >= 3 || quiet || bubble == null || bubble.getParent() == null) return;
         prefs.edit().putInt("tips", n + 1).apply();
         tipView = note("증강 고를 때 이 버튼을 길게 누르면\n카드 아래에 등급과 추천 덱이 떠요");
         placeNear(tipView);
@@ -403,7 +433,7 @@ public class OverlayService extends Service {
     }
 
     private void showBubble() {
-        if (bubble != null && !open) bubble.setVisibility(View.VISIBLE);
+        if (bubble != null && !open && !quiet) bubble.setVisibility(View.VISIBLE);
     }
 
     void startScan() {
@@ -800,7 +830,7 @@ public class OverlayService extends Service {
 
     private void hidePanel() {
         if (panel != null && panel.getParent() != null) wm.removeView(panel);  // 웹 화면은 그대로 두어 다시 열 때 빨라요
-        bubble.setVisibility(View.VISIBLE);
+        bubble.setVisibility(quiet ? View.GONE : View.VISIBLE);
         open = false;
     }
 
@@ -818,6 +848,8 @@ public class OverlayService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        try { prefs.edit().putBoolean("btn", false).apply(); } catch (Exception ignored) { }
+        MainActivity.poke();
         instance = null;
         ScreenWatch.refresh();
         hideTrash();

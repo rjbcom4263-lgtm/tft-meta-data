@@ -148,10 +148,25 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        live = this;
         refresh();
     }
 
-    private static final int[] STEPS = {2, 3, 5, 0};
+    @Override
+    protected void onPause() {
+        if (live == this) live = null;
+        super.onPause();
+    }
+
+    private static MainActivity live;
+
+    /** 버튼·자동 인식 상태가 바뀌면 앱 화면 글자를 고쳐요 */
+    static void poke() {
+        MainActivity a = live;
+        if (a != null) a.runOnUiThread(a::refresh);
+    }
+
+    private static final int[] STEPS = {1, 2, 3, 5, 0};
 
     private void refreshAuto() {
         if (!ScreenWatch.available()) return;
@@ -222,13 +237,13 @@ public class MainActivity extends Activity {
     private void refresh() {
         refreshAuto();
         if (update.getVisibility() == View.VISIBLE) {
-            toggle.setText(OverlayService.running ? "버튼 끄기" : Settings.canDrawOverlays(this) ? "게임 위 버튼 켜기" : "허용하러 가기");
+            toggle.setText(OverlayService.shown() ? "버튼 끄기" : Settings.canDrawOverlays(this) ? "게임 위 버튼 켜기" : "허용하러 가기");
             return;
         }
         if (!Settings.canDrawOverlays(this)) {
             hint.setText("게임 위에 버튼을 띄우려면 '다른 앱 위에 표시'를 허용해 주세요.");
             toggle.setText("허용하러 가기");
-        } else if (OverlayService.running) {
+        } else if (OverlayService.shown()) {
             hint.setText("게임 위 버튼이 켜져 있어요. TFT를 켜고 버튼을 누르세요.");
             toggle.setText("버튼 끄기");
         } else {
@@ -243,7 +258,7 @@ public class MainActivity extends Activity {
             return;
         }
         Intent i = new Intent(this, OverlayService.class);
-        if (OverlayService.running) {
+        if (OverlayService.shown()) {
             stopService(i);
         } else {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
