@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">순방각</string>
+    <string name="watch_name">순방각 증강 자동 인식</string>
+    <string name="watch_desc">TFT를 하는 동안에만 몇 초에 한 번 화면을 확인해서, 증강 고르는 화면이 나오면 리롤 버튼 옆에 등급을 자동으로 띄워요. 화면 공유(녹화)를 켜지 않아도 돼요. 찍은 화면은 휴대폰 밖으로 보내지 않고, 게임을 누르거나 입력하지 않아요. 확인 간격은 순방각 앱 아래쪽에서 바꾸거나 끌 수 있어요.</string>
 </resources>
