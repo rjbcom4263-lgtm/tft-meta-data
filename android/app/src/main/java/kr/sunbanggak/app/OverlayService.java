@@ -85,6 +85,7 @@ public class OverlayService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        Crash.install(this);
         running = true;
         instance = this;
         prefs = getSharedPreferences("overlay", MODE_PRIVATE);
@@ -506,8 +507,13 @@ public class OverlayService extends Service {
                 }
             }
         } catch (Exception ignored) { }
-        if (reader == null) reader = new ScreenReader(this);
-        reader.ocr(bmp, scanDone(true, found));
+        try {
+            if (reader == null) reader = new ScreenReader(this);
+            reader.ocr(bmp, scanDone(true, found));
+        } catch (Throwable t) {
+            Crash.save(this, "자동 글자 읽기", t);
+            if (found != null) found.accept(false);
+        }
     }
 
     /** 자동 인식: 증강 화면이 사라졌어요 */

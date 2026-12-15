@@ -62,12 +62,17 @@ public class ScreenWatch extends AccessibilityService {
 
     @Override
     protected void onServiceConnected() {
+        Crash.install(this);
         instance = this;
         update();
     }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
+        try { onEvent(e); } catch (Throwable t) { Crash.save(this, "접근성 이벤트", t); }
+    }
+
+    private void onEvent(AccessibilityEvent e) {
         if (e == null || e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.getPackageName() == null) return;
         String pkg = e.getPackageName().toString();
         // 내 창(버튼·딱지), 알림창, 키보드, 게임 위에 뜨는 작은 창(게임 부스터 등)은 "앞에 있는 앱"으로 치지 않아요
@@ -131,6 +136,13 @@ public class ScreenWatch extends AccessibilityService {
         @Override
         public void run() {
             if (!loop) return;
+            try { step(); } catch (Throwable t) {
+                Crash.save(ScreenWatch.this, "자동 확인", t);
+                main.postDelayed(this, 5000);
+            }
+        }
+
+        private void step() {
             int sec = Math.max(1, seconds(ScreenWatch.this));
             String front = frontApp();
             if (!isTft(front)) {
@@ -140,14 +152,14 @@ public class ScreenWatch extends AccessibilityService {
                 return;
             }
             OverlayService o = OverlayService.instance;
-            if (o != null && !o.busyForAuto()) shot(bmp -> {
+            if (o != null && !o.busyForAuto() && !shooting) shot(bmp -> {
                 if (bmp == null) {
                     fails++;
                     status("증강 자동 인식: 화면을 찍지 못했어요 (" + fails + "번)");
                     return;
                 }
                 fails = 0;
-                bg.execute(() -> analyze(bmp));
+                later(() -> analyze(bmp));
             });
             if (fails == 0) status("증강 자동 인식: TFT 확인 중 · " + sec + "초마다" + (onAug ? " · 증강 화면!" : "")
                     + (found > 0 ? " · 찾은 증강 화면 " + found + "번" : ""));
@@ -164,6 +176,7 @@ public class ScreenWatch extends AccessibilityService {
                 @Override
                 public void onSuccess(ScreenshotResult r) {
                     Bitmap sw = null;
+                    try {
                     try (HardwareBuffer hb = r.getHardwareBuffer()) {
                         Bitmap hw = Bitmap.wrapHardwareBuffer(hb, r.getColorSpace());
                         if (hw != null) {
@@ -171,6 +184,7 @@ public class ScreenWatch extends AccessibilityService {
                             hw.recycle();
                         }
                     } catch (Exception ignored) { }
+                    } catch (Throwable t) { Crash.save(ScreenWatch.this, "화면 찍기", t); }
                     final Bitmap out = sw;
                     main.post(() -> { shooting = false; done.accept(out); });
                 }
@@ -187,6 +201,15 @@ public class ScreenWatch extends AccessibilityService {
     }
 
     // ---------- 증강 화면 알아보기 (bg 스레드) ----------
+    /** 뒤에서 할 일: 서비스가 끝났거나 오류가 나도 앱이 멈추지 않게 */
+    private void later(Runnable r) {
+        try {
+            bg.execute(() -> {
+                try { r.run(); } catch (Throwable t) { Crash.save(this, "화면 분석", t); }
+            });
+        } catch (Throwable ignored) { }
+    }
+
     private void analyze(Bitmap b) {
         if (b == null) return;
         boolean keep = false;
@@ -221,7 +244,7 @@ public class ScreenWatch extends AccessibilityService {
                         main.post(() -> {
                             OverlayService o = OverlayService.instance;
                             if (o == null) { b.recycle(); return; }
-                            o.autoRead(b, ok -> { if (!ok) bg.execute(() -> sig = null); });
+                            o.autoRead(b, ok -> { if (!ok) later(() -> sig = null); });
                         });
                     }
                 }
@@ -356,7 +379,7 @@ public class ScreenWatch extends AccessibilityService {
         loop = false;
         main.removeCallbacks(tick);
         leave();
-        bg.shutdown();
+        try { bg.shutdown(); } catch (Throwable ignored) { }
         super.onDestroy();
     }
 

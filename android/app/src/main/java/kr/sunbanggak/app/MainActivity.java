@@ -41,6 +41,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Crash.install(this);
         getWindow().setStatusBarColor(0xFF0F1115);
         getWindow().setNavigationBarColor(0xFF12141A);
 
@@ -154,6 +155,22 @@ public class MainActivity extends Activity {
 
     private void refreshAuto() {
         if (!ScreenWatch.available()) return;
+        String crash = Crash.last(this);
+        if (!crash.isEmpty()) {
+            autoText.setText("순방각이 멈춘 기록이 있어요 (" + crash.substring(0, Math.min(14, crash.length())) + ") · 복사해서 보내 주시면 고칠게요");
+            autoText.setTextColor(0xFFFF9F43);
+            autoBtn.setText("오류 복사");
+            autoBtn.setOnClickListener(x -> {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("순방각 오류", crash));
+                android.widget.Toast.makeText(this, "오류 내용을 복사했어요. 채팅에 붙여 넣어 주세요", android.widget.Toast.LENGTH_LONG).show();
+                Crash.clear(this);
+                autoBtn.setOnClickListener(this::onAuto);
+                refreshAuto();
+            });
+            return;
+        }
+        autoBtn.setOnClickListener(this::onAuto);
         if (!ScreenWatch.enabled(this)) {
             autoText.setText("증강 자동 인식: 꺼짐 · 켜 두면 화면 공유 없이 증강 등급이 저절로 떠요");
             autoText.setTextColor(0xFF9AA1B0);
