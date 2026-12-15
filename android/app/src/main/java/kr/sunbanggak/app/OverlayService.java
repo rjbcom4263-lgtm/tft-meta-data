@@ -407,8 +407,9 @@ public class OverlayService extends Service {
     }
 
     void startScan() {
-        if (scanning) return;
+        if (scanning && android.os.SystemClock.uptimeMillis() - scanAt < 20000) return;
         scanning = true;
+        scanAt = android.os.SystemClock.uptimeMillis();
         clearBadges();
         if (open) hidePanel();
         bubble.setVisibility(View.GONE);          // 버튼과 창이 글자 읽기에 섞이지 않게 잠깐 숨겨요
@@ -490,11 +491,19 @@ public class OverlayService extends Service {
     }
 
     /** 자동 인식: 지금 손으로 읽는 중이거나 창을 펼쳐 보고 있으면 쉬어요 */
-    boolean busyForAuto() { return scanning || open; }
+    private long scanAt;
+    boolean busyForAuto() {
+        if (scanning && android.os.SystemClock.uptimeMillis() - scanAt > 20000) {   // 읽기가 끝나지 않고 멈춘 경우 풀어요
+            scanning = false;
+            hideBusy();
+            showBubble();
+        }
+        return scanning || open;
+    }
 
     /** 자동 인식이 증강 화면을 찾았을 때. 이미 떠 있는 등급 딱지 자리는 가리고 읽어요. */
     void autoRead(android.graphics.Bitmap bmp, java.util.function.Consumer<Boolean> found) {
-        if (busyForAuto()) { bmp.recycle(); return; }
+        if (busyForAuto()) { bmp.recycle(); if (found != null) found.accept(false); return; }
         try {
             if (!badges.isEmpty() && bmp.isMutable()) {
                 android.graphics.Canvas cv = new android.graphics.Canvas(bmp);

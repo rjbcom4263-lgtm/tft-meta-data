@@ -38,6 +38,7 @@ public class ScreenWatch extends AccessibilityService {
     private String fg = "";
     private boolean loop;
     private boolean shooting;
+    private long shotAt;              // 마지막으로 찍기 시작한 때 (답이 안 오면 풀어 주려고)
 
     // 증강 화면 상태
     private boolean onAug;
@@ -174,7 +175,13 @@ public class ScreenWatch extends AccessibilityService {
                 return;
             }
             OverlayService o = OverlayService.instance;
-            if (o != null && !o.busyForAuto() && !shooting) shot(bmp -> {
+            if (o != null && o.busyForAuto()) {
+                status("증강 자동 인식: 잠깐 쉬는 중 (순방각 창이 열려 있거나 읽는 중이에요)");
+                main.postDelayed(this, sec * 1000L);
+                return;
+            }
+            if (shooting && android.os.SystemClock.uptimeMillis() - shotAt > 5000) shooting = false;
+            if (o != null && !shooting) shot(bmp -> {
                 if (bmp == null) {
                     fails++;
                     status("증강 자동 인식: 화면을 찍지 못했어요 (" + fails + "번)");
@@ -191,8 +198,10 @@ public class ScreenWatch extends AccessibilityService {
 
     /** 화면 한 장 (소프트웨어 비트맵). 실패하면 null. 메인 스레드에서 불러요. */
     void shot(Consumer<Bitmap> done) {
+        if (shooting && android.os.SystemClock.uptimeMillis() - shotAt > 5000) shooting = false;   // 답이 안 온 채 멈춘 경우
         if (!available() || shooting) { done.accept(null); return; }
         shooting = true;
+        shotAt = android.os.SystemClock.uptimeMillis();
         try {
             takeScreenshot(Display.DEFAULT_DISPLAY, bg, new TakeScreenshotCallback() {
                 @Override
@@ -258,7 +267,7 @@ public class ScreenWatch extends AccessibilityService {
             if (pending != null && diff(now, pending) < 18) {
                 // 두 번 연속 같으면(카드 넘기는 중이 아니면) 읽어요. 이미 읽은 화면과 같으면 그대로 둬요.
                 if (sig == null || diff(now, sig) >= 18) {
-                    if (reads < 6) {
+                    if (reads < 10) {
                         reads++;
                         sig = now;
                         pending = null;
@@ -315,21 +324,24 @@ public class ScreenWatch extends AccessibilityService {
                     start = -1;
                 }
             }
-            float[] c = new float[3];
+            // 금색 덩어리 중 같은 간격으로 놓인 3개를 찾아요 (떠 있는 순방각 버튼 등 다른 금색이 섞여도 괜찮게)
+            float[] cand = new float[12];
             int m = 0;
-            boolean bad = false;
             for (int i = 0; i < n; i++) {
                 float w = e[i] - s[i];
                 if (w < H * 0.03f || w > H * 0.14f) continue;
-                if (m == 3) { bad = true; break; }
-                c[m++] = (s[i] + e[i]) / 2;
+                cand[m++] = (s[i] + e[i]) / 2;
             }
-            if (bad || m != 3) continue;
-            float d1 = c[1] - c[0], d2 = c[2] - c[1];
-            if (d1 < H * 0.3f || Math.abs(d1 - d2) > H * 0.06f) continue;
-            if (darkShare(b, c) < 0.7f) continue;
-            goldY = yf;
-            return c;
+            for (int i = 0; i < m; i++)
+                for (int j = i + 1; j < m; j++)
+                    for (int l = j + 1; l < m; l++) {
+                        float d1 = cand[j] - cand[i], d2 = cand[l] - cand[j];
+                        if (d1 < H * 0.3f || Math.abs(d1 - d2) > H * 0.06f) continue;
+                        float[] c = {cand[i], cand[j], cand[l]};
+                        if (darkShare(b, c) < 0.7f) continue;
+                        goldY = yf;
+                        return c;
+                    }
         }
         return null;
     }
