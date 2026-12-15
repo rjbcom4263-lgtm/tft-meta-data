@@ -48,10 +48,12 @@ import java.util.List;
  * - 끌어서 옮기고, 화면 아래 × 칸에 놓으면 꺼져요. 그 밖에 놓으면 가까운 가장자리에 붙어요.
  * - 창 오른쪽 아래 모서리를 끌면 창 크기가 바뀌어요. 위치·크기는 기억해요.
  * - 버튼을 길게 누르면(또는 창의 "증강") 그 순간 화면을 한 번만 읽어 증강 카드 위에 등급을 띄워요.
- * 게임에 손대지 않고, 화면은 누를 때만 읽어요.
+ * 게임에 손대지 않아요. 화면은 누를 때, 또는 증강 자동 인식(ScreenWatch, 접근성)이 켜져 있으면 TFT 중에만 몇 초에 한 번 봐요.
  */
 public class OverlayService extends Service {
     static boolean running;
+    static OverlayService instance;
+    private boolean autoShown;             // 자동 인식으로 띄운 딱지인지
     private static final String CH = "overlay";
     private static final String STOP = "kr.sunbanggak.app.STOP";
     static final String CONSENT = "kr.sunbanggak.app.CONSENT";
@@ -84,10 +86,12 @@ public class OverlayService extends Service {
     public void onCreate() {
         super.onCreate();
         running = true;
+        instance = this;
         prefs = getSharedPreferences("overlay", MODE_PRIVATE);
         startAsForeground(false);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         addBubble();
+        ScreenWatch.refresh();
     }
 
     @Override
@@ -385,6 +389,15 @@ public class OverlayService extends Service {
         clearBadges();
         if (open) hidePanel();
         bubble.setVisibility(View.GONE);          // 버튼과 창이 글자 읽기에 섞이지 않게 잠깐 숨겨요
+        if (ScreenWatch.instance != null && ScreenWatch.available()) {
+            // 접근성(증강 자동 인식)이 켜져 있으면 화면 공유 없이 한 장만 찍어요
+            ui.postDelayed(() -> ScreenWatch.instance.shot(bmp -> {
+                if (bmp == null) { scanning = false; showBubble(); toast("화면을 찍지 못했어요"); return; }
+                if (reader == null) reader = new ScreenReader(this);
+                reader.ocr(bmp, scanDone(false, null));
+            }), 120);
+            return;
+        }
         if (reader == null || !reader.ready()) {
             Intent i = new Intent(this, CaptureActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
             try {
@@ -420,52 +433,87 @@ public class OverlayService extends Service {
     }
 
     private void capture() {
-        reader.capture(new ScreenReader.Done() {
+        reader.capture(scanDone(false, null));
+    }
+
+    /** 글자 읽기가 끝나면: 손으로 누른 경우는 "읽는 중" 표시·안내를, 자동이면 조용히 */
+    private ScreenReader.Done scanDone(boolean auto, java.util.function.Consumer<Boolean> found) {
+        return new ScreenReader.Done() {
             @Override
             public void captured() {
+                if (auto) return;
                 showBubble();
                 showBusy();                // 다 찍은 뒤에 띄워야 글자 읽기에 섞이지 않아요
             }
 
             @Override
             public void ok(JSONObject payload) {
-                scanning = false;
-                showBubble();
+                if (!auto) { scanning = false; showBubble(); }
                 ensurePanel();
-                match(payload.toString(), 0);
+                match(payload.toString(), 0, auto, found);
             }
 
             @Override
             public void fail(String why) {
+                if (auto) { if (found != null) found.accept(false); return; }
                 scanning = false;
                 hideBusy();
                 showBubble();
                 toast(why);
             }
-        });
+        };
+    }
+
+    /** 자동 인식: 지금 손으로 읽는 중이거나 창을 펼쳐 보고 있으면 쉬어요 */
+    boolean busyForAuto() { return scanning || open; }
+
+    /** 자동 인식이 증강 화면을 찾았을 때. 이미 떠 있는 등급 딱지 자리는 가리고 읽어요. */
+    void autoRead(android.graphics.Bitmap bmp, java.util.function.Consumer<Boolean> found) {
+        if (busyForAuto()) { bmp.recycle(); return; }
+        try {
+            if (!badges.isEmpty() && bmp.isMutable()) {
+                android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
+                android.graphics.Paint pt = new android.graphics.Paint();
+                pt.setColor(0xFF000000);
+                int[] at = new int[2];
+                for (View v : badges) {
+                    v.getLocationOnScreen(at);
+                    cv.drawRect(at[0], at[1], at[0] + v.getWidth(), at[1] + v.getHeight(), pt);
+                }
+            }
+        } catch (Exception ignored) { }
+        if (reader == null) reader = new ScreenReader(this);
+        reader.ocr(bmp, scanDone(true, found));
+    }
+
+    /** 자동 인식: 증강 화면이 사라졌어요 */
+    void autoGone() {
+        if (autoShown) clearBadges();
     }
 
     /** 읽은 글자를 웹 화면(app.js augMatch)에 넘겨 증강 이름과 맞춰요. */
-    private void match(String payload, int tries) {
-        if (tries == 8 && !open) showPanel();       // 웹 화면이 아직 준비 안 됐으면 창을 열어 깨워요
+    private void match(String payload, int tries, boolean auto, java.util.function.Consumer<Boolean> found) {
+        if (!auto && tries == 8 && !open) showPanel();       // 웹 화면이 아직 준비 안 됐으면 창을 열어 깨워요
         web.evaluateJavascript("(window.augMatch && augMatch(" + payload + ")) || null", v -> {
             if (v == null || "null".equals(v)) {
-                if (tries < 30) ui.postDelayed(() -> match(payload, tries + 1), 250);
+                if (tries < 30) ui.postDelayed(() -> match(payload, tries + 1, auto, found), 250);
+                else if (auto) { if (found != null) found.accept(false); }
                 else { hideBusy(); toast("공략 자료를 아직 받지 못했어요"); }
                 return;
             }
-            hideBusy();
+            if (!auto) hideBusy();
             try {
                 JSONArray arr = new JSONArray(v);
+                if (found != null) found.accept(arr.length() > 0);
                 if (arr.length() == 0) {
-                    toast("증강 이름을 찾지 못했어요. 증강 3개가 보일 때 다시 길게 눌러 주세요");
+                    if (!auto) toast("증강 이름을 찾지 못했어요. 증강 3개가 보일 때 다시 길게 눌러 주세요");
                 } else if (open) {
-                    web.evaluateJavascript("location.hash='#/scan'", null);
+                    if (!auto) web.evaluateJavascript("location.hash='#/scan'", null);
                 } else {
-                    showBadges(arr);
+                    showBadges(arr, auto);
                 }
             } catch (Exception e) {
-                toast("증강 이름을 찾지 못했어요");
+                if (!auto) toast("증강 이름을 찾지 못했어요");
             }
         });
     }
@@ -493,8 +541,9 @@ public class OverlayService extends Service {
      * TFT 모바일 증강 화면에서 리롤 버튼은 카드와 같은 가로 위치, 화면 높이의 약 87% 지점에 있어요.
      * 누르면 자세히 보기, 20초 뒤 저절로 사라져요.
      */
-    private void showBadges(JSONArray arr) throws Exception {
+    private void showBadges(JSONArray arr, boolean auto) throws Exception {
         clearBadges();
+        autoShown = auto;
         DisplayMetrics m = realScreen();
         int H = m.heightPixels;
         int reroll = Math.round(H * 0.075f);                  // 리롤 버튼 반지름 + 조금
@@ -576,7 +625,8 @@ public class OverlayService extends Service {
             // 딱지 바깥(증강 카드 등)을 누르면 딱지가 바로 사라져요
             row.setOnTouchListener((v, e) -> {
                 if (e.getAction() == MotionEvent.ACTION_OUTSIDE) {
-                    ui.postDelayed(() -> { if (!badgeDown) clearBadges(); }, 120);
+                    // 자동으로 띄운 딱지는 증강 화면이 사라질 때 지워요 (리롤을 눌러도 그대로, 바뀐 카드는 다시 읽어요)
+                    if (!autoShown) ui.postDelayed(() -> { if (!badgeDown) clearBadges(); }, 120);
                 } else if (e.getAction() == MotionEvent.ACTION_DOWN) {
                     badgeDown = true;
                 } else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
@@ -592,7 +642,7 @@ public class OverlayService extends Service {
             wm.addView(row, lp);
             badges.add(row);
         }
-        ui.postDelayed(clearBadgesLater, 30000);
+        if (!auto) ui.postDelayed(clearBadgesLater, 30000);   // 자동이면 증강 화면이 사라질 때 지워요
     }
 
     private TextView small(String text, int color, int maxW) {
@@ -609,6 +659,7 @@ public class OverlayService extends Service {
 
     private void clearBadges() {
         ui.removeCallbacks(clearBadgesLater);
+        autoShown = false;
         for (View v : badges) {
             try { wm.removeView(v); } catch (Exception ignored) { }
         }
@@ -728,6 +779,8 @@ public class OverlayService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        instance = null;
+        ScreenWatch.refresh();
         hideTrash();
         clearBadges();
         hideBusy();

@@ -165,6 +165,14 @@ final class ScreenReader {
         return b;
     }
 
+    /** 이미 찍은 화면(접근성 서비스가 찍은 것)의 글자를 읽어요. 메인 스레드에서 불러요. 그림은 여기서 정리해요. */
+    void ocr(Bitmap full, Done done) {
+        if (busy) { full.recycle(); done.fail("읽는 중이에요"); return; }
+        busy = true;
+        done.captured();
+        read(full, done);
+    }
+
     /** 증강 카드가 있는 가운데 띠만 잘라서, 너무 크면 줄여서 읽어요 (전체 화면보다 훨씬 빨라요). */
     private void read(Bitmap full, Done done) {
         final int fw = full.getWidth(), fh = full.getHeight();
